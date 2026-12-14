@@ -35,7 +35,7 @@ def build_comparison(results: list[PropertySearchResult], language: Language = D
         rents = [result.property.monthly_rent for result in results]
         cheapest = min(results, key=lambda result: (result.property.monthly_rent, result.rank))
         key = "compare.gap_rent" if kinds == {"rent"} else "compare.gap_price"
-        amount = format_money(max(rents) - min(rents), currencies.pop())
+        amount = format_money(max(rents) - min(rents), currencies.pop(), language)
         lines.append(translate(key, language, amount=amount, rank=cheapest.rank))
     else:
         lines.append(translate("compare.not_comparable", language))

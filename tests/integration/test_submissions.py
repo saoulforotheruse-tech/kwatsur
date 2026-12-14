@@ -494,3 +494,56 @@ def test_owner_flow_still_works_without_scout_routing(client: TestClient, mock_l
     summary = describe_listing(client, mock_llm)
 
     assert summary["scout"]["intent"] == "listing.submit"
+
+
+AGENT_LISTING = {
+    "title": "2BR/1BA apartment in Mueller",
+    "description": "Bright unit, laundry in building, cats and dogs OK.",
+    "country": "us", "currency": "$", "city": "Austin", "neighborhood": "Mueller",
+    "property_type": "apartment", "monthly_rent": 1650, "bedrooms": 2, "bathrooms": 1,
+    "furnished": False, "contact_information": "owner@example.com",
+}
+
+
+def test_agent_publishes_complete_listing_then_admin_approves_it(client: TestClient, session: Session) -> None:
+    headers = {"X-Conversation-Id": "11111111-2222-3333-4444-555555555555"}
+    created = client.post("/api/submissions", json=AGENT_LISTING, headers=headers)
+    assert created.status_code == 201, created.text
+    submission = created.json()
+    session.rollback()  # une proposition non validée en base disparaîtrait ici
+    with Session(session.get_bind()) as reader:
+        stored = reader.get(ListingSubmission, submission["id"])
+        assert stored is not None and stored.status == "pending" and stored.country == "US"
+    assert submission["status"] == "pending" and submission["submitted_at"] is not None
+    assert (submission["fields"]["country"], submission["fields"]["currency"]) == ("US", "USD")
+    assert submission["fields"]["property_type"] == "appartement"
+
+    photo = client.post(
+        f"/api/submissions/{submission['id']}/photos?room=salon", content=TINY_PNG,
+        headers={**headers, "Content-Type": "image/png"},
+    )
+    assert photo.status_code == 200, photo.text
+    assert client.get(f"/api/submissions/{submission['id']}", headers=headers).json()["images"]
+
+    search = {"country": "US", "city": "Austin", "currency": "USD", "max_rent": 1800, "property_type": "apartment"}
+    before = client.get("/api/properties", params=search).json()
+    assert before["results"] == []
+
+    approved = client.post(f"/api/admin/submissions/{submission['id']}/approve", json={"note": None}, headers=ADMIN)
+    assert approved.json()["status"] == "approved"
+    after = client.get("/api/properties", params=search).json()
+    assert len(after["results"]) == 1
+    listing = after["results"][0]["property"]
+    assert (listing["country"], listing["currency"], listing["monthly_rent"]) == ("US", "USD", 1650)
+    assert listing["verification_status"] == "unverified"
+    # Une annonce américaine n'apparaît pas dans une recherche au Cameroun.
+    douala = client.get("/api/properties", params={"city": "Austin", "country": "CM"}).json()
+    assert douala["results"] == []
+
+
+def test_agent_listing_must_be_complete(client: TestClient) -> None:
+    headers = {"X-Conversation-Id": "11111111-2222-3333-4444-666666666666"}
+    incomplete = {key: value for key, value in AGENT_LISTING.items() if key not in ("contact_information", "currency")}
+    response = client.post("/api/submissions", json=incomplete, headers=headers)
+    assert response.status_code == 422
+    assert client.post("/api/submissions", json=AGENT_LISTING).status_code == 422  # sans X-Conversation-Id

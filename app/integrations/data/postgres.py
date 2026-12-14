@@ -2,7 +2,7 @@
 
 from app.models.property import Property
 from app.repositories.property_repository import PropertyRepository
-from app.schemas.criteria import SearchCriteria
+from app.schemas.criteria import LOCAL_DEFAULT_COUNTRY, SearchCriteria
 from app.schemas.property import DataSourceName, PropertyRead
 
 
@@ -12,6 +12,7 @@ def property_to_read(property_record: Property) -> PropertyRead:
         title=property_record.title,
         description=property_record.description,
         city=property_record.city,
+        country=property_record.country or LOCAL_DEFAULT_COUNTRY,
         neighborhood=property_record.neighborhood,
         property_type=property_record.property_type,
         monthly_rent=property_record.monthly_rent,

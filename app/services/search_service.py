@@ -131,8 +131,13 @@ class SearchService:
     def _search_international(
         self, criteria: SearchCriteria, limit: int, language: Language
     ) -> SearchOutcome:
+        local = self._local_listings_of_country(criteria)
         source = self.international_source
         if source is None or not source.is_configured:
+            if local:
+                return self._outcome(
+                    len(local), local, criteria, self.primary_source.name, [], limit, language
+                )
             return SearchOutcome(
                 results=[], total=0, data_source="untera",
                 notices=[translate("search.untera_not_configured", language)],
@@ -156,11 +161,33 @@ class SearchService:
         except KwatsurError as error:
             # Pas de repli local : la base locale ne couvre pas ce pays.
             logger.warning("Untera indisponible : %s", error)
+            if local:
+                return self._outcome(
+                    len(local), local, criteria, self.primary_source.name, [], limit, language
+                )
             return SearchOutcome(
                 results=[], total=0, data_source="untera",
                 notices=[translate("search.international_unavailable", language, error=error.public_message)],
             )
-        return self._outcome(len(candidates), matching, criteria, "untera", notices, limit, language)
+        # Annonces publiées dans Kwatsur pour ce pays (validées par un administrateur) d'abord.
+        matching = local + matching
+        return self._outcome(
+            len(local) + len(candidates), matching, criteria, "untera", notices, limit, language
+        )
+
+    def _local_listings_of_country(self, criteria: SearchCriteria) -> list[PropertyRead]:
+        """Annonces de la base Kwatsur dans le pays demandé (proposées puis approuvées)."""
+        try:
+            candidates = self.primary_source.find_candidates(criteria)
+        except KwatsurError as error:
+            logger.warning("Source %s indisponible : %s", self.primary_source.name, error)
+            return []
+        return [
+            item for item in candidates
+            # Une source sans pays (vue Zetaris) ne contient que des annonces camerounaises.
+            if (item.country or LOCAL_DEFAULT_COUNTRY) == criteria.country
+            and satisfies_mandatory_criteria(item, criteria)
+        ]
 
     def _outcome(
         self,

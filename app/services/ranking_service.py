@@ -14,7 +14,7 @@ from app.schemas.criteria import SearchCriteria, normalize_text
 from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import UNSPECIFIED_PROPERTY_TYPE, PropertyRead
 from app.services.messages import translate
-from app.services.money import format_money, format_price, price_in
+from app.services.money import format_money, format_price, price_in, property_type_label
 
 # Mots trop vagues pour prouver qu'une préférence est mentionnée dans une annonce.
 GENERIC_WORDS = {
@@ -123,12 +123,15 @@ class RankingService:
         if criteria.property_type:
             if listing.property_type == UNSPECIFIED_PROPERTY_TYPE:
                 result.to_verify.append(
-                    translate("rank.type_unknown", language, property_type=criteria.property_type)
+                    translate("rank.type_unknown", language,
+                              property_type=property_type_label(criteria.property_type, language))
                 )
             else:
-                result.reasons.append(translate("rank.type", language, property_type=listing.property_type))
+                result.reasons.append(translate(
+                    "rank.type", language, property_type=property_type_label(listing.property_type, language)
+                ))
         if criteria.max_rent is not None:
-            budget = format_money(criteria.max_rent, criteria.budget_currency)
+            budget = format_money(criteria.max_rent, criteria.budget_currency, language)
             if price_in(listing, criteria.budget_currency) is None:
                 result.to_verify.append(translate(
                     "rank.price_not_comparable", language,

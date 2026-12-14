@@ -18,6 +18,9 @@ PropertyId = int | str
 class PropertySearch(BaseModel):
     """Filtres de la recherche manuelle (paramètres de requête GET)."""
 
+    # Pays ISO 3166-1 (« US ») et monnaie du budget ISO 4217 ; absents : Cameroun, FCFA.
+    country: str | None = Field(default=None, pattern=r"^[A-Za-z]{2}$")
+    currency: str | None = Field(default=None, pattern=r"^[A-Za-z$€£]{1,3}$")
     city: str | None = Field(default=None, min_length=1, max_length=80)
     neighborhood: str | None = Field(default=None, min_length=1, max_length=120)
     property_type: str | None = Field(default=None, min_length=1, max_length=40)

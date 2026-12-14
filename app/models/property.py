@@ -63,6 +63,8 @@ class Property(Base):
     source_property_id: Mapped[str | None] = mapped_column(String(120), index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    # Pays ISO 3166-1 alpha-2. None : annonce locale ancienne, au Cameroun.
+    country: Mapped[str | None] = mapped_column(String(2), index=True)
     city: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
     neighborhood: Mapped[str | None] = mapped_column(String(120), index=True)
     property_type: Mapped[str] = mapped_column(String(40), nullable=False)

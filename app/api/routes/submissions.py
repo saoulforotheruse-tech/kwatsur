@@ -5,10 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, Query, Request
 from starlette.concurrency import run_in_threadpool
 
-from app.api.dependencies import SubmissionServiceDependency, require_admin
+from app.api.dependencies import SubmissionServiceDependency, enforce_chat_rate_limit, require_admin
 from app.core.exceptions import KwatsurError
 from app.schemas.image import ImageRead, RoomType
-from app.schemas.submission import SubmissionRead, SubmissionReview, SubmissionStatus
+from app.schemas.submission import SubmissionCreate, SubmissionRead, SubmissionReview, SubmissionStatus
 
 router = APIRouter(prefix="/api", tags=["propositions d'annonce"])
 
@@ -19,6 +19,19 @@ ConversationHeader = Annotated[str, Header(alias="X-Conversation-Id", min_length
 class UploadTooLargeError(KwatsurError):
     status_code = 413
     public_message = "La photo dépasse la taille maximale autorisée."
+
+
+@router.post(
+    "/submissions",
+    response_model=SubmissionRead,
+    status_code=201,
+    dependencies=[Depends(enforce_chat_rate_limit)],
+    summary="Proposer une annonce complète (agent IA) : en attente de validation",
+)
+def create_submission(
+    fields: SubmissionCreate, conversation_id: ConversationHeader, submissions: SubmissionServiceDependency
+) -> SubmissionRead:
+    return submissions.create_submitted(conversation_id, fields)
 
 
 @router.get("/submissions/{submission_id}", response_model=SubmissionRead, summary="Ma proposition d'annonce")

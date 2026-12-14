@@ -204,7 +204,7 @@ KWATSUR_TEST_DATABASE_URL=postgresql+psycopg://kwatsur:kwatsur_dev@localhost:543
 - [`docs/data-sources.md`](./docs/data-sources.md) : provenance des données et limites.
 - [`docs/demo-script.md`](./docs/demo-script.md) : scénario de démonstration (3 à 4 minutes).
 - [`AGENTS.md`](./AGENTS.md) : règles de code du projet (utilisées aussi par Cursor).
-- [`skill/skill_readme.md`](./skill/skill_readme.md) : la logique de Kwatsur empaquetée en skill pour agents IA (Agensi.io), sans données.
+- [`skill/skill_readme.md`](./skill/skill_readme.md) : la logique de Kwatsur empaquetée en skill pour agents IA (Agensi.io), sans données. Elle fonctionne au Cameroun, aux États-Unis et ailleurs (lieux retrouvés par OpenStreetMap) et permet à un propriétaire de publier son logement sur Kwatsur depuis son agent (`POST /api/submissions`, validation par un administrateur).
 
 ## État d'avancement (27/10/2026)
 

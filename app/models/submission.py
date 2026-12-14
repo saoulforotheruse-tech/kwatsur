@@ -46,6 +46,9 @@ class ListingSubmission(Base):
     electricity_available: Mapped[bool | None] = mapped_column(Boolean)
     location_description: Mapped[str | None] = mapped_column(Text)
     contact_information: Mapped[str | None] = mapped_column(String(200))
+    # Pays (ISO 3166-1) et monnaie (ISO 4217). None : proposition du chat, au Cameroun en FCFA.
+    country: Mapped[str | None] = mapped_column(String(2))
+    currency: Mapped[str | None] = mapped_column(String(3))
 
     review_note: Mapped[str | None] = mapped_column(Text)
     approved_property_id: Mapped[int | None] = mapped_column(

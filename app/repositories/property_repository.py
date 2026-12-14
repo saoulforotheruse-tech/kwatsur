@@ -4,7 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models.property import Property
-from app.schemas.criteria import SearchCriteria
+from app.schemas.criteria import LOCAL_DEFAULT_COUNTRY, SearchCriteria
 
 # Plafond de candidats lus avant le classement en Python.
 MAX_CANDIDATES = 300
@@ -21,6 +21,10 @@ class PropertyRepository:
             .options(joinedload(Property.source))
             .where(Property.listing_status != "withdrawn")
         )
+        if criteria.country:
+            # Pays absent : annonce locale historique, au Cameroun.
+            country = func.coalesce(Property.country, LOCAL_DEFAULT_COUNTRY)
+            statement = statement.where(country == criteria.country)
         if criteria.city:
             statement = statement.where(func.lower(Property.city) == criteria.city.lower())
         if criteria.property_type:

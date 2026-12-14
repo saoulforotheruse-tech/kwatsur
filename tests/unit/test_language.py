@@ -67,7 +67,7 @@ def test_template_reply_without_result_is_in_english() -> None:
     reply = build_template_reply(context)
 
     assert reply.startswith("I found no home matching all your criteria.")
-    assert "You could try to increase the maximum budget (currently 50 000 FCFA) or reduce" in reply
+    assert "You could try to increase the maximum budget (currently 50,000 FCFA) or reduce" in reply
 
 
 def test_ranking_and_missing_information_are_translated_without_guessing() -> None:
@@ -81,3 +81,13 @@ def test_ranking_and_missing_information_are_translated_without_guessing() -> No
     assert "Water access not specified by the listing." in english.to_verify
     assert "Nombre de chambres non renseigné par l'annonce." in french.to_verify
     assert "Water access" in missing_information(listing, "en")
+
+
+def test_english_amounts_use_english_formatting() -> None:
+    from app.services.money import format_money, property_type_label
+
+    assert format_money(1650, "USD", "en") == "$1,650"
+    assert format_money(150000, "XAF", "en") == "150,000 FCFA"
+    assert format_money(150000, "XAF") == "150 000 FCFA"
+    assert property_type_label("appartement", "en") == "apartment"
+    assert property_type_label("appartement") == "appartement"

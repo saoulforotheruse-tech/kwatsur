@@ -123,7 +123,7 @@ def relaxation_suggestions(criteria: SearchCriteria, language: Language = DEFAUL
     """Critères qu'il est raisonnable d'assouplir quand aucun logement ne correspond."""
     suggestions: list[str] = []
     if criteria.max_rent is not None:
-        amount = format_money(criteria.max_rent, criteria.budget_currency)
+        amount = format_money(criteria.max_rent, criteria.budget_currency, language)
         suggestions.append(translate("relax.max_rent", language, amount=amount))
     if criteria.bedrooms:
         suggestions.append(translate("relax.bedrooms", language, count=criteria.bedrooms))

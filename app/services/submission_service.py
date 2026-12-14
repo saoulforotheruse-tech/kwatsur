@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 
 from app.core.exceptions import KwatsurError
 from app.models.property import Property
+from app.schemas.criteria import LOCAL_CURRENCY, LOCAL_DEFAULT_COUNTRY
 from app.models.submission import ListingSubmission
 from app.repositories.image_repository import ImageRepository
 from app.repositories.submission_repository import SubmissionRepository
@@ -24,6 +25,7 @@ from app.schemas.submission import (
     REQUIRED_FIELDS,
     ListingExtraction,
     ListingFields,
+    SubmissionCreate,
     SubmissionRead,
 )
 from app.services.image_service import ImageService
@@ -123,6 +125,15 @@ class SubmissionService:
             "validation, ou corrigez une information."
         )
 
+    def create_submitted(self, session_id: str, fields: SubmissionCreate) -> SubmissionRead:
+        """Annonce complète envoyée par un agent IA : directement en attente de validation."""
+        submission = ListingSubmission(session_id=session_id, status="pending", **fields.model_dump())
+        submission.title = submission.title or default_title(submission)
+        submission.submitted_at = self.now()
+        self.repository.add(submission)
+        self.repository.commit()
+        return self.to_read(submission)
+
     def _submit(self, submission: ListingSubmission) -> str:
         submission.title = submission.title or default_title(submission)
         submission.status = "pending"
@@ -176,6 +187,9 @@ class SubmissionService:
                 source_property_id=f"submission-{submission.id}",
                 title=submission.title or default_title(submission),
                 description=submission.description,
+                # Le dialogue du chat est au Cameroun, en FCFA ; un agent précise pays et monnaie.
+                country=submission.country or LOCAL_DEFAULT_COUNTRY,
+                currency=submission.currency or LOCAL_CURRENCY,
                 city=submission.city,
                 neighborhood=submission.neighborhood,
                 property_type=submission.property_type,

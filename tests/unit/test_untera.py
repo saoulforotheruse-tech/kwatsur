@@ -123,14 +123,17 @@ class FakeUnteraSource:
 
 
 class LocalSource:
+    """Base Kwatsur factice : une annonce camerounaise, plus celles passées en argument."""
+
     name = "postgres"
 
-    def __init__(self) -> None:
+    def __init__(self, extra=()) -> None:
         self.called = False
+        self.extra = list(extra)
 
     def find_candidates(self, _criteria):
         self.called = True
-        return [make_listing(id=1, city="Douala")]
+        return [make_listing(id=1, city="Douala"), *self.extra]
 
 
 def make_service(remote, local=None) -> SearchService:
@@ -180,7 +183,28 @@ def test_missing_key_is_said_without_local_fallback() -> None:
     local = LocalSource()
     service = SearchService(local, RankingService(), RiskService(), international_source=None)
     outcome = service.search(SearchCriteria(country="FR", city="Paris"))
-    assert outcome.total == 0 and outcome.notices == [translate("search.untera_not_configured")] and not local.called
+    # Les annonces camerounaises de la base ne remplacent jamais une recherche à Paris.
+    assert outcome.total == 0 and outcome.notices == [translate("search.untera_not_configured")]
+
+
+def test_listings_published_in_kwatsur_for_that_country_are_found() -> None:
+    published = make_listing(id=7, city="Austin", country="US", currency="USD", monthly_rent=1650)
+    service = SearchService(LocalSource([published]), RankingService(), RiskService(), international_source=None)
+    outcome = service.search(SearchCriteria(country="US", city="Austin", max_rent=1800, currency="USD"))
+    assert [result.property.id for result in outcome.results] == [7]
+    assert outcome.data_source == "postgres"
+
+
+def test_published_listings_come_before_untera_offers() -> None:
+    published = make_listing(id=7, city="Austin", country="US", currency="USD", monthly_rent=1650)
+    rental = item_to_property({**DOC_ITEM, "country": "US", "price_usd": 1400, "original_price": None,
+                               "original_currency": None}, ORIGIN)
+    remote = FakeUnteraSource([rental], [])
+    outcome = make_service(remote, LocalSource([published])).search(
+        SearchCriteria(country="US", city="Austin", transaction="rent")
+    )
+    assert {result.property.id for result in outcome.results} == {7, "idealista_123"}
+    assert 1 not in {result.property.id for result in outcome.results}
 
 
 def test_changing_country_drops_old_city() -> None:

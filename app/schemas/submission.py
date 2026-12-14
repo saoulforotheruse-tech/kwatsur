@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas.criteria import canonical_city
+from app.schemas.criteria import CURRENCY_ALIASES, PROPERTY_TYPE_SYNONYMS, canonical_city
 from app.schemas.image import ImageRead
 
 SubmissionStatus = Literal["draft", "pending", "approved", "rejected", "cancelled"]
@@ -56,6 +56,17 @@ class ListingFields(BaseModel):
     electricity_available: bool | None = None
     location_description: str | None = Field(default=None, max_length=500)
     contact_information: str | None = Field(default=None, max_length=200)
+    # Pays ISO 3166-1 alpha-2 et monnaie ISO 4217 ; None dans le chat : Cameroun, FCFA.
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+
+    @field_validator("country", "currency", mode="before")
+    @classmethod
+    def normalize_code(cls, value: object) -> object:
+        if isinstance(value, str):
+            code = value.strip().upper()
+            return CURRENCY_ALIASES.get(code, code) or None
+        return value
 
     @field_validator("city", mode="before")
     @classmethod
@@ -73,6 +84,32 @@ class ListingFields(BaseModel):
         # Une chaîne vide renvoyée par le modèle signifie « inconnu », jamais une valeur.
         if isinstance(value, str):
             return value.strip() or None
+        return value
+
+
+class SubmissionCreate(ListingFields):
+    """Annonce complète envoyée d'un coup par un agent IA (skill Kwatsur), sans dialogue.
+
+    Mêmes champs indispensables que dans le chat, plus le pays et la monnaie : un agent peut
+    publier depuis n'importe quel pays. L'annonce reste en attente de validation.
+    """
+
+    city: str = Field(min_length=1, max_length=80)
+    neighborhood: str = Field(min_length=1, max_length=120)
+    property_type: str = Field(min_length=1, max_length=40)
+    monthly_rent: int = Field(gt=0, le=100_000_000)
+    bedrooms: int = Field(ge=0, le=20)
+    contact_information: str = Field(min_length=3, max_length=200)
+    country: str = Field(pattern=r"^[A-Z]{2}$")
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+
+    @field_validator("property_type", mode="before")
+    @classmethod
+    def normalize_property_type(cls, value: object) -> object:
+        # Même vocabulaire que la recherche : « apartment » est enregistré « appartement ».
+        if isinstance(value, str):
+            lowered = value.strip().casefold()
+            return PROPERTY_TYPE_SYNONYMS.get(lowered, lowered)
         return value
 
 
