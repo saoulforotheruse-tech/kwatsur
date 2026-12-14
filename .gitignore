@@ -25,3 +25,6 @@ venv/
 docs/doc_a_soumetre_pour_hackathon/WhatsApp Image *
 # Fichiers de verrouillage de PowerPoint/Word
 ~$*
+
+# Zip de la skill Agensi (reconstruit par skill/build_zip.py)
+skill/dist/
