@@ -15,8 +15,10 @@ Write the answer to the user from the JSON printed by `rank` (and the `notices` 
    proof of a scam. Advise not to pay anything before visiting.
 6. Never say a home is available or that an owner is verified.
 7. No result: say so plainly and offer one or two items from `relaxation_suggestions`.
-8. If `merge` returned a `clarification_question` or `missing_essentials`, ask that single
-   question (city first, then budget). A missing budget does not block a search.
+8. If `merge` returned `location_candidates`, a `clarification_question` or
+   `missing_essentials`, ask that single question (place first, then budget). A missing
+   budget does not block a search. Never ask the user for JSON or for a form: ask in plain
+   words and build the JSON yourself.
 9. If the user asks about a listing already shown (« le premier est meublé ? »), answer that
    question first from the listing's facts; if the fact is absent, say it is not stated and
    suggest asking the source. Do not repeat the whole list.
@@ -27,3 +29,5 @@ Write the answer to the user from the JSON printed by `rank` (and the `notices` 
     Warm, professional, 150 words at most, plain text.
 11. `match_points` only order this search. Never present them as a quality score or a
     probability.
+12. If the output has `location_data`, the places were located with OpenStreetMap: when you
+    name where a listing is, add "(location: © OpenStreetMap contributors)" once.

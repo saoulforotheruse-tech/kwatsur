@@ -1,19 +1,25 @@
 # Kwatsur housing match
 
-A skill for AI agents (Claude Code, Codex, Cursor...) that helps people find a rental in
-Cameroon, especially Douala and Yaoundé.
+A skill for AI agents (Claude Code, Codex, Cursor...) that helps people find a home to rent
+or buy, from the listings they come across. Built for Cameroon (Douala, Yaoundé) and the
+United States, and it works anywhere a place can be found on OpenStreetMap.
 
-- Understands French and English requests such as « un appart 2 chambres vers Bastos, max
-  150k, avec de l'eau » or "a 2-bedroom flat near Bastos, max 150k, with water" and turns them
-  into structured criteria.
-- Answers in the user's language: every explanation from the script exists in French and
-  English.
+- The user just chats, in French or English: « un appart 2 chambres vers Bastos, max 150k,
+  avec de l'eau » or "a 2BR in Austin under $1,800, I have a dog". The agent turns the request
+  and the pasted posts or ads into structured data itself.
+- Locates places automatically: Bastos → Yaoundé, Cameroon; Mueller → Austin, United States.
+  If a name exists in several places (Brooklyn), it asks instead of guessing.
 - Remembers the criteria across messages (« finalement 200 000 max » keeps the rest).
-- Knows about 50 neighborhoods of Douala and Yaoundé (Bastos → Yaoundé, Akwa → Douala).
-- Filters and ranks the listings the user provides, with reproducible code, not model guesses.
+- Handles local details: FCFA or dollars, water and electricity in Cameroon, bathrooms,
+  pets and utilities in the United States.
+- Filters and ranks with reproducible code, not model guesses.
 - Explains each result: why it matches, what does not fit, what to verify, and potential
-  warning signs (old post, price far below similar listings, few details).
-- Never turns unknown information into "no" and never invents a listing or a price.
+  warning signs (old post, price far below similar listings, few details, payment before a
+  visit or by wire transfer or gift card).
+- Never turns unknown information into "no", never converts currencies, never invents a
+  listing or a price.
+- Owners can publish their own rental, with photos, on a Kwatsur server just by chatting with
+  their agent; an administrator reviews each listing before it becomes visible.
 
 ## What is included
 
@@ -21,16 +27,23 @@ Cameroon, especially Douala and Yaoundé.
 | --- | --- |
 | `SKILL.md` | Instructions the agent follows. |
 | `references/criteria_extraction.md` | Rules to turn a message into criteria. |
-| `references/listing_format.md` | Format to structure pasted listings. |
+| `references/listing_format.md` | How the agent structures pasted listings. |
 | `references/answer_rules.md` | Rules for an honest answer. |
-| `references/neighborhoods.json` | Unambiguous neighborhoods of Douala and Yaoundé. |
-| `scripts/kwatsur_match.py` | Merging, filtering, ranking and risk signals. |
+| `references/publish_listing.md` | How the agent publishes an owner's rental on Kwatsur. |
+| `scripts/kwatsur_match.py` | Merging, location lookup, filtering, ranking and risk signals. |
 
 ## What is not included
 
-No listings and no database. The user brings the listings (WhatsApp or Facebook posts,
-agency messages, CSV, JSON).
+No listings and no database. The user shares the listings they found (WhatsApp or Facebook
+posts, Craigslist or Zillow ads, agency messages, spreadsheets).
 
-## Requirements
+## Requirements and network
 
-Python 3.9 or later. Standard library only, no network access, no API key.
+Python 3.9 or later, standard library only, no API key. The only network call goes to
+OpenStreetMap Nominatim (`nominatim.openstreetmap.org`) to locate place names: one request
+per second at most, answers cached in `.kwatsur/geocache.json`. With `--offline` the skill
+makes no network call and leaves unknown places unknown. Location data © OpenStreetMap
+contributors.
+
+Publishing a listing also calls the Kwatsur server set in `KWATSUR_API_URL` (https). Without
+it, publishing is simply unavailable; searching and ranking work as usual.
