@@ -35,6 +35,7 @@ Nemotron rédige l'explication à partir des seuls faits calculés → interface
 - **Résultats repliables** : cartes et comparaison sous le chat, fermées par défaut ; le compteur reste visible et la comparaison ouvre le panneau.
 - **Images uniquement sur demande** (« montre-moi la douche du n°2 », « les images de celui de Logpom ») : photo du propriétaire, photo d'exemple créditée, illustration existante, puis génération Cloudflare si nécessaire. Une ambiguïté fait demander une précision. Une illustration reste étiquetée IA, jamais présentée comme une photo réelle du logement. Le contexte camerounais est réservé dans le prompt sans garantir l'apparence réelle. Voir [`docs/image-generation.md`](./docs/image-generation.md).
 - **Conversation vocale** (bouton micro, Chrome ou Edge) : on parle, le texte s'écrit et part au silence, la réponse est lue à voix haute, puis l'écoute reprend. Web Speech du navigateur, sans clé.
+- **Français ou anglais, au choix** : sélecteur FR / EN en haut de la page (et de `/admin.html`). Le choix est mémorisé dans le navigateur (`localStorage`) ; à défaut, un navigateur en anglais démarre en anglais, sinon le français s'applique. La langue part avec chaque message (`language` de `POST /api/chat`) : réponse du modèle, réponses de secours, raisons, points à vérifier et signaux sont rédigés dans cette langue (catalogue `app/services/messages.py`, textes de l'interface dans `frontend/public/js/i18n/fr.js` et `en.js`). La voix utilise `fr-FR` ou `en-US`. Le dialogue de proposition d'annonce par un propriétaire reste en français.
 - **Meterless Scout Intent** avant chaque action : intention (recherche, comparaison, brouillon de contact), blocage des injections de prompt et des demandes de paiement, contrat signé qui autorise chaque outil. Évaluation : `python -m scripts.run_scout_evals`.
   Par défaut (`SCOUT_ROUTING_ENABLED=false`), Scout ne classe plus l'intention : les politesses seules (« bonjour », « ça va ? », « merci ») reçoivent une réponse fixe (`app/services/small_talk.py`) et la recherche conserve le contexte pour décrire sa demande en plusieurs messages. Les demandes visuelles explicites (« génère une image de la façade du premier ») et les propositions d'annonce restent accessibles, avec garde et contrat signé. Une demande visuelle sans recherche préalable demande d'abord les critères. Comparaison et brouillon de contact demandent `SCOUT_ROUTING_ENABLED=true`.
 
@@ -189,6 +190,7 @@ KWATSUR_TEST_DATABASE_URL=postgresql+psycopg://kwatsur:kwatsur_dev@localhost:543
 | `tests/unit/` | critères, classement, risques, filtres, clients Nemotron/Meterless, adaptateur Zetaris |
 | `tests/integration/` | agent complet (continuité, clarification, erreurs IA), endpoints, PostgreSQL réel |
 | `tests/e2e/` | scénario de démonstration : demande → recherche → classement → affinage |
+| `skill/tests/` | skill Agensi `kwatsur-housing-match` (script autonome, annonces fictives) |
 
 ## Documentation
 
@@ -202,6 +204,7 @@ KWATSUR_TEST_DATABASE_URL=postgresql+psycopg://kwatsur:kwatsur_dev@localhost:543
 - [`docs/data-sources.md`](./docs/data-sources.md) : provenance des données et limites.
 - [`docs/demo-script.md`](./docs/demo-script.md) : scénario de démonstration (3 à 4 minutes).
 - [`AGENTS.md`](./AGENTS.md) : règles de code du projet (utilisées aussi par Cursor).
+- [`skill/skill_readme.md`](./skill/skill_readme.md) : la logique de Kwatsur empaquetée en skill pour agents IA (Agensi.io), sans données.
 
 ## État d'avancement (27/10/2026)
 

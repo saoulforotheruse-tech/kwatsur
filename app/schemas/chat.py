@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.criteria import SearchCriteria
 from app.schemas.image import ImageRead
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import DataSourceName, PropertySearchResult
 from app.schemas.submission import SubmissionRead
 
@@ -16,6 +17,8 @@ ReplyAuthor = Literal["nemotron", "meterless", "rules", "template"]
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: str | None = Field(default=None, min_length=1, max_length=36)
+    # Langue des réponses (« fr » par défaut, ou « en ») ; toute autre valeur est refusée (422).
+    language: Language = DEFAULT_LANGUAGE
 
 
 class ScoutTrace(BaseModel):

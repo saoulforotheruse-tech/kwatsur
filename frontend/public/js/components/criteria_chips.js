@@ -1,5 +1,5 @@
 import { t } from "../i18n/index.js";
-import { createElement, formatFcfa } from "../utils/format.js";
+import { createElement, formatBoolean, formatFcfa } from "../utils/format.js";
 
 function criterionLabels(criteria) {
   const labels = [];
@@ -22,7 +22,7 @@ function criterionLabels(criteria) {
     }
   }
   if (criteria.furnished !== null && criteria.furnished !== undefined) {
-    labels.push(`${t("criteria.furnished")} : ${criteria.furnished ? "oui" : "non"}`);
+    labels.push(`${t("criteria.furnished")} : ${formatBoolean(criteria.furnished)}`);
   }
   for (const preference of criteria.preferences || []) {
     labels.push(`${t("criteria.preferences")} : ${preference}`);

@@ -1,38 +1,40 @@
 """Préparation d'un message de prise de contact. Rien n'est envoyé par Kwatsur."""
 
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import ContactDraftResponse, PropertyRead
+from app.services.messages import translate
 from app.services.money import format_price
 from app.services.risk_service import missing_information
 
-SAFETY_NOTICE = (
-    "Kwatsur n'envoie aucun message. Vérifiez l'annonce auprès de la source "
-    "et ne versez jamais d'argent avant d'avoir visité le logement."
-)
 
-
-def build_contact_draft(listing: PropertyRead) -> ContactDraftResponse:
+def build_contact_draft(listing: PropertyRead, language: Language = DEFAULT_LANGUAGE) -> ContactDraftResponse:
     location = ", ".join(filter(None, (listing.neighborhood, listing.city)))
-    questions = ["Le logement est-il toujours disponible ?"]
-    questions += [f"Pourriez-vous préciser : {label.lower()} ?" for label in missing_information(listing)[:3]]
+    questions = [translate("contact.still_available", language)]
+    questions += [
+        translate("contact.clarify", language, label=label.lower())
+        for label in missing_information(listing, language)[:3]
+    ]
 
     message = "\n".join(
         [
-            "Bonjour,",
+            translate("contact.greeting", language),
             "",
-            f"Je suis intéressé(e) par votre annonce « {listing.title} » ({location}), "
-            f"proposée à {format_price(listing)}.",
+            translate(
+                "contact.interest", language,
+                title=listing.title, location=location, price=format_price(listing, language),
+            ),
             *questions,
-            "Serait-il possible d'organiser une visite ?",
+            translate("contact.visit", language),
             "",
-            "Merci d'avance pour votre réponse.",
+            translate("contact.thanks", language),
         ]
     )
 
-    notice = SAFETY_NOTICE
+    notice = translate("contact.safety", language)
     if listing.source_is_demo:
-        notice = "Annonce fictive de démonstration : aucun contact réel n'existe. " + SAFETY_NOTICE
+        notice = translate("contact.demo_notice", language) + notice
     elif not listing.contact_information:
-        notice = "La source ne fournit pas de coordonnées : passez par le lien de l'annonce. " + SAFETY_NOTICE
+        notice = translate("contact.no_contact_notice", language) + notice
 
     return ContactDraftResponse(
         property_id=listing.id,

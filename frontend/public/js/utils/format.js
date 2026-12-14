@@ -1,7 +1,7 @@
-import { t } from "../i18n/index.js";
+import { currentLocale, t } from "../i18n/index.js";
 
-const numberFormatter = new Intl.NumberFormat("fr-FR");
-const dateFormatter = new Intl.DateTimeFormat("fr-FR");
+const numberFormatter = new Intl.NumberFormat(currentLocale());
+const dateFormatter = new Intl.DateTimeFormat(currentLocale());
 
 // Crée un élément avec du texte brut : jamais d'innerHTML pour les données reçues.
 export function createElement(tagName, text, className) {
@@ -60,7 +60,7 @@ export function formatRent(property) {
   return `${formatAmount(property)} ${priceSuffix(property)}`;
 }
 
-export function formatBoolean(value, trueLabel = "Oui", falseLabel = "Non") {
+export function formatBoolean(value, trueLabel = t("common.yes"), falseLabel = t("common.no")) {
   if (value === null || value === undefined) {
     return t("card.unknown");
   }
@@ -73,9 +73,9 @@ export function formatDate(isoDate) {
 
 export function formatBedrooms(bedrooms) {
   if (bedrooms === null || bedrooms === undefined) {
-    return "Chambres non renseignées";
+    return t("card.bedroomsUnknown");
   }
-  return bedrooms === 0 ? "Studio" : `${bedrooms} chambre(s)`;
+  return bedrooms === 0 ? t("card.studio") : t("card.bedroomCount", { count: bedrooms });
 }
 
 export function formatListingStatus(status) {

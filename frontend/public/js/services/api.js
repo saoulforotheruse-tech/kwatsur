@@ -1,4 +1,4 @@
-import { t } from "../i18n/index.js";
+import { currentLanguage, t } from "../i18n/index.js";
 
 export class ApiError extends Error {
   constructor(message, status) {
@@ -30,7 +30,8 @@ async function requestJson(url, options = {}) {
 export function sendChatMessage(message, conversationId) {
   return requestJson("/api/chat", {
     method: "POST",
-    body: JSON.stringify({ message, conversation_id: conversationId }),
+    // La langue choisie dans l'interface : le backend répond et explique dans cette langue.
+    body: JSON.stringify({ message, conversation_id: conversationId, language: currentLanguage() }),
   });
 }
 
@@ -39,11 +40,14 @@ export function fetchConversation(conversationId) {
 }
 
 export function searchProperties(queryParameters) {
-  return requestJson(`/api/properties?${queryParameters.toString()}`);
+  const query = new URLSearchParams(queryParameters);
+  query.set("language", currentLanguage());
+  return requestJson(`/api/properties?${query.toString()}`);
 }
 
 export function createContactDraft(propertyId) {
-  return requestJson(`/api/properties/${propertyId}/contact-draft`, { method: "POST" });
+  const language = encodeURIComponent(currentLanguage());
+  return requestJson(`/api/properties/${propertyId}/contact-draft?language=${language}`, { method: "POST" });
 }
 
 export function fetchHealth() {

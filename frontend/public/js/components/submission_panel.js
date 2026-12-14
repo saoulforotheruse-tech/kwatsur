@@ -6,7 +6,7 @@ const DISPLAYED_FIELDS = ["city", "neighborhood", "property_type", "monthly_rent
 
 function fieldText(name, value) {
   if (name === "monthly_rent") {
-    return `${formatFcfa(value)} / mois`;
+    return `${formatFcfa(value)} ${t("card.priceRent")}`;
   }
   return String(value);
 }

@@ -8,24 +8,25 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from statistics import median
 
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import PropertyId, PropertyRead
+from app.services.messages import translate
 
 MIN_COMPARABLES = 4
 
 
-def missing_information(listing: PropertyRead) -> list[str]:
+MISSING_FIELDS = (
+    "neighborhood", "bedrooms", "bathrooms", "furnished",
+    "water_available", "electricity_available", "last_seen_at",
+)
+
+
+def missing_information(listing: PropertyRead, language: Language = DEFAULT_LANGUAGE) -> list[str]:
+    """Libellés des informations que l'annonce ne renseigne pas (jamais supposées)."""
     return [
-        label
-        for value, label in (
-            (listing.neighborhood, "Quartier"),
-            (listing.bedrooms, "Nombre de chambres"),
-            (listing.bathrooms, "Nombre de salles de bain"),
-            (listing.furnished, "Logement meublé ou non"),
-            (listing.water_available, "Accès à l'eau"),
-            (listing.electricity_available, "Accès à l'électricité"),
-            (listing.last_seen_at, "Date de dernière observation"),
-        )
-        if value is None
+        translate(f"missing.{name}", language)
+        for name in MISSING_FIELDS
+        if getattr(listing, name) is None
     ]
 
 
@@ -40,30 +41,30 @@ class RiskService:
         self.low_rent_ratio = low_rent_ratio
         self.now = now
 
-    def assess(self, listings: list[PropertyRead]) -> dict[PropertyId, list[str]]:
+    def assess(
+        self, listings: list[PropertyRead], language: Language = DEFAULT_LANGUAGE
+    ) -> dict[PropertyId, list[str]]:
         """Signaux par identifiant d'annonce, comparés aux annonces du même lot."""
-        return {listing.id: self._signals(listing, listings) for listing in listings}
+        return {listing.id: self._signals(listing, listings, language) for listing in listings}
 
-    def _signals(self, listing: PropertyRead, batch: list[PropertyRead]) -> list[str]:
+    def _signals(self, listing: PropertyRead, batch: list[PropertyRead], language: Language) -> list[str]:
         signals: list[str] = []
 
         if listing.last_seen_at is None:
-            signals.append("Date de dernière observation inconnue : disponibilité à confirmer.")
+            signals.append(translate("risk.last_seen_unknown", language))
         else:
             seen_at = listing.last_seen_at
             if seen_at.tzinfo is None:
                 seen_at = seen_at.replace(tzinfo=timezone.utc)
             age_in_days = (self.now() - seen_at).days
             if age_in_days > self.stale_after_days:
-                signals.append(
-                    f"Annonce observée il y a {age_in_days} jours : elle est peut-être déjà louée."
-                )
+                signals.append(translate("risk.stale", language, days=age_in_days))
 
         if not listing.source_is_demo and not listing.source_url:
-            signals.append("Aucun lien vers l'annonce d'origine.")
+            signals.append(translate("risk.no_source_link", language))
 
         if len(missing_information(listing)) >= 4:
-            signals.append("Annonce peu détaillée : plusieurs informations clés manquent.")
+            signals.append(translate("risk.sparse", language))
 
         comparables = [
             other.monthly_rent
@@ -78,9 +79,6 @@ class RiskService:
         if len(comparables) >= MIN_COMPARABLES:
             reference = median(comparables)
             if listing.monthly_rent < reference * self.low_rent_ratio:
-                signals.append(
-                    "Prix nettement inférieur aux annonces comparables : signal potentiel, "
-                    "à vérifier avant tout paiement."
-                )
+                signals.append(translate("risk.low_price", language))
 
         return signals

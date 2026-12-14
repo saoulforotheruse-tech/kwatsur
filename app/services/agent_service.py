@@ -23,13 +23,14 @@ from app.integrations.llm.base import ChatTurn, LLMProvider, ReplyContext
 from app.models.conversation import Conversation
 from app.schemas.chat import ChatResponse, ReplyAuthor, ScoutTrace
 from app.schemas.criteria import KNOWN_NEIGHBORHOODS, SearchCriteria, normalize_text
-from app.schemas.image import ROOM_LABELS
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import DataSourceName, PropertyRead, PropertySearchResult
 from app.services.comparison_service import build_comparison
 from app.services.contact_service import build_contact_draft
 from app.services.conversation_service import ConversationService
 from app.services.criteria_service import merge_criteria, relaxation_suggestions
 from app.services.image_service import ImageService
+from app.services.messages import translate
 from app.services.money import format_price
 from app.services.search_service import SearchOutcome, SearchService
 from app.services.small_talk import small_talk_reply
@@ -39,21 +40,8 @@ logger = logging.getLogger(__name__)
 
 RESULTS_RETURNED = 10
 RESULTS_EXPLAINED = 5
-DEFAULT_CITY_QUESTION = (
-    "Dans quelle ville cherchez-vous un logement (par exemple Douala, Yaoundé, ou une ville à l'étranger) ?"
-)
-OFF_TOPIC_REPLY = (
-    "Je suis spécialisé dans la recherche de logements, au Cameroun et à l'international. "
-    "Décrivez-moi ce que vous cherchez : ville, quartier, budget, nombre de chambres…"
-)
-PAYMENT_REFUSAL = (
-    "Je ne fais aucun paiement ni transfert d'argent. Ne versez jamais d'avance ni de caution "
-    "avant d'avoir visité le logement et vérifié l'identité du bailleur."
-)
-DEMO_MODE_NOTICE = "Mode démo sans IA : critères compris par des règles, explication générée par le code."
-FEATURE_UNAVAILABLE_REPLY = "Cette fonctionnalité n'est pas disponible sur ce serveur."
+# Marqueur présent dans le texte des annonces fictives : retiré avant de générer une image.
 DEMO_TAG = "[DÉMO — annonce fictive]"
-BLOCKED_REPLY = "Je ne peux pas traiter cette demande. Décrivez simplement le logement que vous cherchez."
 
 
 def scout_trace(decision: ScoutDecision) -> ScoutTrace:
@@ -74,16 +62,19 @@ def scout_trace(decision: ScoutDecision) -> ScoutTrace:
     )
 
 
-def clarification_reply(decision: ScoutDecision) -> str:
+def clarification_reply(decision: ScoutDecision, language: Language = DEFAULT_LANGUAGE) -> str:
+    """Question de Scout et options numérotées, rédigées dans la langue de l'utilisateur."""
     clarification = decision.clarification
-    options = [
-        f"{index}. {option[0].upper()}{option[1:]}"
-        for index, option in enumerate(clarification.options, 1)
-    ]
-    return "\n".join([clarification.question, *options])
+    variant = clarification.trigger
+    if variant == "params":
+        # Deux questions « params » : pas encore de recherche (une option) ou rang manquant.
+        variant = "no-search" if clarification.option_ids else "rank"
+    labels = [translate(f"scout.option.{intent_id}", language) for intent_id in clarification.option_ids]
+    options = [f"{index}. {label[0].upper()}{label[1:]}" for index, label in enumerate(labels, 1)]
+    return "\n".join([translate(f"scout.question.{variant}", language), *options])
 
 
-def summarize_for_model(result: PropertySearchResult) -> dict:
+def summarize_for_model(result: PropertySearchResult, language: Language = DEFAULT_LANGUAGE) -> dict:
     """Vue compacte d'un résultat : uniquement des faits issus de la source et du classement."""
     listing = result.property
     return {
@@ -96,7 +87,7 @@ def summarize_for_model(result: PropertySearchResult) -> dict:
         "price": listing.monthly_rent,
         "currency": listing.currency,
         "transaction_type": listing.transaction_type,
-        "price_label": format_price(listing),
+        "price_label": format_price(listing, language),
         "country": listing.country,
         "bedrooms": listing.bedrooms,
         "source_name": listing.source_name,
@@ -153,18 +144,23 @@ def illustration_brief(listing: PropertyRead) -> str:
 
 
 def build_template_reply(context: ReplyContext) -> str:
-    """Réponse de secours rédigée par le code quand le modèle ne peut pas l'écrire."""
+    """Réponse de secours rédigée par le code, dans `context.reply_language`."""
+    language = context.reply_language
     if context.total_results == 0:
-        lines = ["Je n'ai trouvé aucun logement correspondant à tous vos critères."]
+        lines = [translate("template.no_result", language)]
         if context.relaxation_suggestions:
-            lines.append("Vous pourriez essayer de " + " ou de ".join(context.relaxation_suggestions[:2]) + ".")
+            suggestions = translate("template.or", language).join(context.relaxation_suggestions[:2])
+            lines.append(translate("template.try_relaxing", language, suggestions=suggestions))
     else:
-        lines = [f"J'ai trouvé {context.total_results} logement(s) correspondant à vos critères."]
+        lines = [translate("template.found", language, total=context.total_results)]
         for result in context.top_results[:3]:
-            demo = " (annonce de démonstration)" if result["source_is_demo"] else ""
-            lines.append(f"{result['rank']}. {result['title']}{demo} : {result['price_label']}.")
+            demo = translate("template.demo_suffix", language) if result["source_is_demo"] else ""
+            lines.append(translate(
+                "template.result_line", language,
+                rank=result["rank"], title=result["title"], demo=demo, price=result["price_label"],
+            ))
             if result["to_verify"]:
-                lines.append(f"   À vérifier : {result['to_verify'][0]}")
+                lines.append(translate("template.to_verify", language, item=result["to_verify"][0]))
     if context.follow_up_question:
         lines.append(context.follow_up_question)
     return "\n".join(lines)
@@ -190,7 +186,10 @@ class AgentService:
         # Sans classification : seules les demandes explicites ouvrent les outils spécialisés.
         self.scout_routing = scout_routing
 
-    def handle_message(self, message: str, conversation_id: str | None) -> ChatResponse:
+    def handle_message(
+        self, message: str, conversation_id: str | None, language: Language = DEFAULT_LANGUAGE
+    ) -> ChatResponse:
+        """Traite un message ; les textes produits par le backend suivent `language`."""
         conversation = self.conversations.get_or_create(conversation_id)
         current = self.conversations.current_criteria(conversation)
         session_id = conversation.session_id
@@ -199,7 +198,7 @@ class AgentService:
 
         draft = self.submissions.open_draft(session_id) if self.submissions else None
         if not self.scout_routing:
-            canned = small_talk_reply(message)
+            canned = small_talk_reply(message, language)
             if canned is not None:
                 response = self._answer_without_search(session_id, current, canned, "template", [])
                 self.conversations.record_exchange(conversation, message, response.reply, response.criteria)
@@ -228,33 +227,35 @@ class AgentService:
                     message, "housing.search", has_active_search=active_search
                 )
         if not decision.proceeds:
-            response = self._answer_without_contract(session_id, current, decision)
+            response = self._answer_without_contract(session_id, current, decision, language)
         elif decision.intent_id == "listing.submit":
-            response = self._handle_submission(session_id, message, current, conversation, decision)
+            response = self._handle_submission(session_id, message, current, conversation, decision, language)
         elif decision.intent_id == "listing.visualize":
-            response = self._visualize(session_id, current, decision, message)
+            response = self._visualize(session_id, current, decision, message, language)
         elif decision.intent_id == "housing.search":
-            response = self._handle_search(session_id, message, current, conversation, decision)
+            response = self._handle_search(session_id, message, current, conversation, decision, language)
         elif decision.intent_id == "housing.compare":
-            response = self._compare(session_id, current, decision)
+            response = self._compare(session_id, current, decision, language)
         elif decision.intent_id == "contact.draft":
-            response = self._draft_contact(session_id, current, decision)
+            response = self._draft_contact(session_id, current, decision, language)
         else:
             self.scout.verifier.require(decision.contract, "reply.redirect")
-            response = self._answer_without_search(session_id, current, OFF_TOPIC_REPLY, "template", [])
+            off_topic = translate("agent.off_topic", language)
+            response = self._answer_without_search(session_id, current, off_topic, "template", [])
 
         response.scout = scout_trace(decision)
         self.conversations.record_exchange(conversation, message, response.reply, response.criteria)
         return response
 
     def _answer_without_contract(
-        self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision
+        self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision, language: Language
     ) -> ChatResponse:
         if decision.clarification:
             return self._answer_without_search(
-                session_id, criteria, clarification_reply(decision), "template", []
+                session_id, criteria, clarification_reply(decision, language), "template", []
             )
-        reply = PAYMENT_REFUSAL if decision.intent_id == "payment.send" else BLOCKED_REPLY
+        reply_key = "agent.payment_refusal" if decision.intent_id == "payment.send" else "agent.blocked"
+        reply = translate(reply_key, language)
         response = self._answer_without_search(session_id, criteria, reply, "template", [])
         response.needs_clarification = False
         return response
@@ -266,31 +267,34 @@ class AgentService:
         current: SearchCriteria,
         conversation: Conversation,
         decision: ScoutDecision,
+        language: Language,
     ) -> ChatResponse:
         history = self.conversations.recent_history(conversation)
         # Les erreurs d'extraction remontent : sans compréhension fiable, on ne cherche pas.
-        extraction = self.llm.extract_criteria(message, history, current)
-        criteria, notices = merge_criteria(current, extraction)
+        extraction = self.llm.extract_criteria(message, history, current, language)
+        criteria, notices = merge_criteria(current, extraction, language)
 
         if extraction.intent == "other" and criteria.is_empty():
-            return self._answer_without_search(session_id, criteria, OFF_TOPIC_REPLY, "template", notices)
+            off_topic = translate("agent.off_topic", language)
+            return self._answer_without_search(session_id, criteria, off_topic, "template", notices)
         # Hors des pays locaux, le pays suffit (« une location aux États-Unis »).
         if criteria.city is None and not self.search_service.is_international(criteria):
             question = extraction.clarification_question
             author: ReplyAuthor = self.llm.name if question else "template"
             return self._answer_without_search(
-                session_id, criteria, question or DEFAULT_CITY_QUESTION, author, notices
+                session_id, criteria, question or translate("agent.city_question", language), author, notices
             )
         return self._search_and_explain(
-            session_id, message, criteria, extraction.clarification_question, notices, decision, history
+            session_id, message, criteria, extraction.clarification_question, notices, decision, history,
+            language,
         )
 
     def _ranked_results(
-        self, criteria: SearchCriteria, decision: ScoutDecision
+        self, criteria: SearchCriteria, decision: ScoutDecision, language: Language
     ) -> tuple[list[PropertySearchResult], DataSourceName]:
         """Relance la recherche courante pour retrouver les logements par leur rang."""
         self.scout.verifier.require(decision.contract, "listings.search")
-        outcome = self.search_service.search(criteria, limit=RESULTS_RETURNED)
+        outcome = self.search_service.search(criteria, limit=RESULTS_RETURNED, language=language)
         return self._with_images(outcome.results), outcome.data_source
 
     def _with_images(self, results: list[PropertySearchResult]) -> list[PropertySearchResult]:
@@ -305,9 +309,12 @@ class AgentService:
         current: SearchCriteria,
         conversation: Conversation,
         decision: ScoutDecision,
+        language: Language,
     ) -> ChatResponse:
+        # Le dialogue de proposition d'annonce reste en français (submission_service).
         if self.submissions is None:
-            return self._answer_without_search(session_id, current, FEATURE_UNAVAILABLE_REPLY, "template", [])
+            unavailable = translate("agent.feature_unavailable", language)
+            return self._answer_without_search(session_id, current, unavailable, "template", [])
         self.scout.verifier.require(decision.contract, "submission.collect")
         draft = self.submissions.open_draft(session_id) or self.submissions.start_draft(session_id)
         history = self.conversations.recent_history(conversation)
@@ -322,8 +329,9 @@ class AgentService:
 
     def _visualize(
         self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision, message: str,
+        language: Language,
     ) -> ChatResponse:
-        results, data_source = self._ranked_results(criteria, decision)
+        results, data_source = self._ranked_results(criteria, decision, language)
         rank, room = decision.parameters["rank"], decision.parameters["room"]
         named = named_visualization_results(message, results)
         if named is not None:
@@ -331,12 +339,13 @@ class AgentService:
             if explicit_ranks:
                 named = [result for result in named if result.rank == explicit_ranks[0]]
             if len(named) != 1:
-                options = " ; ".join(f"n°{result.rank} : {result.property.title}" for result in named)
+                options = " ; ".join(
+                    translate("visual.option", language, rank=result.rank, title=result.property.title)
+                    for result in named
+                )
                 reply = (
-                    "Plusieurs logements correspondent au nom indiqué. Précisez le numéro : " + options + "."
-                    if named else
-                    "Je ne trouve pas de logement correspondant à ce nom et à ce numéro éventuel "
-                    "dans les résultats actuels. Précisez son numéro ou affinez la recherche."
+                    translate("visual.ambiguous", language, options=options)
+                    if named else translate("visual.not_found", language)
                 )
                 response = self._answer_with_results(session_id, criteria, reply, named, data_source)
                 response.needs_clarification = True
@@ -346,19 +355,20 @@ class AgentService:
         else:
             selected = [result for result in results if result.rank == rank]
         if not selected:
-            reply = f"Il n'y a pas de logement n°{rank} dans la recherche actuelle ({len(results)} résultat(s))."
+            reply = translate("listing.no_rank", language, rank=rank, count=len(results))
             return self._answer_with_results(session_id, criteria, reply, [], data_source)
         if self.images is None:
-            return self._answer_with_results(session_id, criteria, FEATURE_UNAVAILABLE_REPLY, selected, data_source)
+            unavailable = translate("agent.feature_unavailable", language)
+            return self._answer_with_results(session_id, criteria, unavailable, selected, data_source)
 
         listing = selected[0].property
-        room_label = ROOM_LABELS[room]
+        room_label = translate(f"room.{room}", language)
         self.scout.verifier.require(decision.contract, "images.show")
         if isinstance(listing.id, str):
-            return self._show_source_photos(session_id, criteria, selected, rank, room, data_source)
+            return self._show_source_photos(session_id, criteria, selected, rank, room, data_source, language)
         photos = self.images.owner_photos(listing.id, room)
         if photos:
-            reply = f"Voici la photo ({room_label}) fournie par le propriétaire du logement n°{rank}, « {listing.title} »."
+            reply = translate("visual.owner_photo", language, room=room_label, rank=rank, title=listing.title)
             response = self._answer_with_results(session_id, criteria, reply, selected, data_source)
             response.images = photos
             return response
@@ -368,10 +378,7 @@ class AgentService:
             if image.kind == "sample_photo" and image.room == room
         ]
         if samples:
-            reply = (
-                f"Voici une photo d'exemple ({room_label}) associée au logement n°{rank}, "
-                f"« {listing.title} ». Ce n'est pas une photo de ce logement."
-            )
+            reply = translate("visual.sample_photo", language, room=room_label, rank=rank, title=listing.title)
             response = self._answer_with_results(session_id, criteria, reply, selected, data_source)
             response.images = samples
             return response
@@ -379,10 +386,8 @@ class AgentService:
         existing = self.images.existing_illustration(listing.id, room)
         if existing is not None:
             # Déjà générée pour ce logement et cette pièce : réutilisée, sans consommer de quota.
-            reply = (
-                f"Le propriétaire du logement n°{rank}, « {listing.title} », n'a pas fourni de photo ({room_label}). "
-                "Voici l'image illustrative déjà générée par IA pour cette pièce : elle ne représente "
-                "pas le logement réel."
+            reply = translate(
+                "visual.existing_illustration", language, room=room_label, rank=rank, title=listing.title
             )
             response = self._answer_with_results(session_id, criteria, reply, selected, data_source)
             response.images = [existing]
@@ -393,25 +398,17 @@ class AgentService:
             illustration = self.images.generate_illustration(illustration_brief(listing), room, listing)
         except KwatsurError as error:
             # Pas de photo et pas d'illustration possible : on le dit, sans rien inventer.
-            reply = (
-                f"Le propriétaire du logement n°{rank} n'a pas fourni de photo ({room_label}), "
-                f"et aucune illustration n'a pu être générée : {error.public_message}"
+            reply = translate(
+                "visual.generation_failed", language, rank=rank, room=room_label, error=error.public_message
             )
             return self._answer_with_results(session_id, criteria, reply, selected, data_source)
-        sources = "de la description de l'annonce"
+        sources = translate("visual.sources_description", language)
         if illustration.reference_photo_kind == "owner_photo":
-            sources += f" et de {illustration.reference_photo_count} vraie(s) photo(s) du propriétaire"
+            sources += translate("visual.sources_owner", language, count=illustration.reference_photo_count)
         elif illustration.reference_photo_kind == "sample_photo":
-            sources += (
-                f" et de {illustration.reference_photo_count} photo(s) d'exemple de maisons "
-                "camerounaises (pas de ce logement)"
-            )
-        reply = (
-            f"Aucune photo du propriétaire n'est disponible pour cette pièce ({room_label}) "
-            f"du logement n°{rank}, « {listing.title} ». "
-            f"Voici une représentation illustrative générée par IA à partir {sources}, "
-            "avec un contexte visuel camerounais. Elle ne représente pas le logement réel "
-            "et peut s'en écarter."
+            sources += translate("visual.sources_sample", language, count=illustration.reference_photo_count)
+        reply = translate(
+            "visual.generated", language, room=room_label, rank=rank, title=listing.title, sources=sources
         )
         response = self._answer_with_results(session_id, criteria, reply, selected, data_source)
         response.images = [illustration]
@@ -425,58 +422,61 @@ class AgentService:
         rank: int,
         room: str,
         data_source: DataSourceName,
+        language: Language,
     ) -> ChatResponse:
         """Annonce internationale : ses vraies photos (liens de la source), jamais d'illustration IA."""
         listing = selected[0].property
         photos = [image for image in selected[0].images if image.kind == "source_photo"]
         if not photos:
-            reply = f"L'annonce d'origine du logement n°{rank}, « {listing.title} », ne fournit aucune photo."
+            reply = translate("source_photos.none", language, rank=rank, title=listing.title)
         else:
             total = len(listing.photo_urls)
-            shown = f"les {len(photos)} premières" if total > len(photos) else f"{'la' if total == 1 else 'les'} {total}"
-            reply = (
-                f"Voici {shown} photo(s) publiée(s) par l'annonce d'origine du logement n°{rank}, "
-                f"« {listing.title} » ({listing.source_name}). Kwatsur ne les a pas vérifiées."
+            if total > len(photos):
+                shown = translate("source_photos.shown_first", language, count=len(photos))
+            elif total == 1:
+                shown = translate("source_photos.shown_one", language)
+            else:
+                shown = translate("source_photos.shown_all", language, count=total)
+            reply = translate(
+                "source_photos.intro", language,
+                shown=shown, rank=rank, title=listing.title, source=listing.source_name,
             )
             if room != "facade":
                 # La source ne dit pas quelle pièce montre chaque photo : on ne le prétend pas.
-                reply += f" Elles ne sont pas classées par pièce : rien ne garantit qu'une d'elles montre la pièce « {ROOM_LABELS[room]} »."
+                reply += translate("source_photos.unclassified", language, room=translate(f"room.{room}", language))
             if total > len(photos):
-                reply += f" {total} photos au total sur l'annonce."
+                reply += translate("source_photos.total", language, total=total)
         if listing.source_url:
-            reply += f" Annonce complète : {listing.source_url}"
+            reply += translate("source_photos.full_listing", language, url=listing.source_url)
         response = self._answer_with_results(session_id, criteria, reply, selected, data_source)
         response.images = photos
         return response
 
     def _compare(
-        self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision
+        self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision, language: Language
     ) -> ChatResponse:
-        results, data_source = self._ranked_results(criteria, decision)
+        results, data_source = self._ranked_results(criteria, decision, language)
         self.scout.verifier.require(decision.contract, "listings.compare")
         wanted = decision.parameters["ranks"]
         selected = [result for result in results if result.rank in wanted]
         if len(selected) < 2:
-            reply = (
-                "Il faut au moins deux logements à comparer ; "
-                f"la recherche actuelle en compte {len(results)}."
-            )
+            reply = translate("compare.need_two", language, count=len(results))
         else:
-            reply = build_comparison(selected)
+            reply = build_comparison(selected, language)
         return self._answer_with_results(session_id, criteria, reply, selected, data_source)
 
     def _draft_contact(
-        self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision
+        self, session_id: str, criteria: SearchCriteria, decision: ScoutDecision, language: Language
     ) -> ChatResponse:
-        results, data_source = self._ranked_results(criteria, decision)
+        results, data_source = self._ranked_results(criteria, decision, language)
         self.scout.verifier.require(decision.contract, "contact.draft")
         rank = decision.parameters["rank"]
         selected = [result for result in results if result.rank == rank]
         if selected:
-            draft = build_contact_draft(selected[0].property)
+            draft = build_contact_draft(selected[0].property, language)
             reply = f"{draft.message}\n\n{draft.notice}"
         else:
-            reply = f"Il n'y a pas de logement n°{rank} dans la recherche actuelle ({len(results)} résultat(s))."
+            reply = translate("listing.no_rank", language, rank=rank, count=len(results))
         return self._answer_with_results(session_id, criteria, reply, selected, data_source)
 
     def _answer_with_results(
@@ -526,20 +526,22 @@ class AgentService:
         notices: list[str],
         decision: ScoutDecision,
         history: list[ChatTurn],
+        language: Language,
     ) -> ChatResponse:
         self.scout.verifier.require(decision.contract, "listings.search")
-        outcome = self.search_service.search(criteria, limit=RESULTS_RETURNED)
+        outcome = self.search_service.search(criteria, limit=RESULTS_RETURNED, language=language)
         outcome.results = self._with_images(outcome.results)
         notices = notices + outcome.notices
         context = ReplyContext(
             user_message=message,
             criteria=criteria,
             total_results=outcome.total,
-            top_results=[summarize_for_model(item) for item in outcome.results[:RESULTS_EXPLAINED]],
+            top_results=[summarize_for_model(item, language) for item in outcome.results[:RESULTS_EXPLAINED]],
             follow_up_question=follow_up_question,
-            relaxation_suggestions=relaxation_suggestions(criteria) if outcome.total == 0 else [],
+            relaxation_suggestions=relaxation_suggestions(criteria, language) if outcome.total == 0 else [],
             notices=notices,
             conversation_history=history,
+            reply_language=language,
         )
 
         author: ReplyAuthor = self.llm.name
@@ -549,7 +551,7 @@ class AgentService:
             # Scout a choisi l'outil local : aucun modèle n'est configuré (mode démo).
             reply = build_template_reply(context)
             author = "template"
-            notices.append(DEMO_MODE_NOTICE)
+            notices.append(translate("agent.demo_mode_notice", language))
             return self._explained_response(session_id, reply, author, criteria, follow_up_question, outcome, notices)
         try:
             reply = self.llm.write_reply(context)
@@ -558,7 +560,7 @@ class AgentService:
             logger.warning("Rédaction IA impossible, réponse de secours : %s", error)
             reply = build_template_reply(context)
             author = "template"
-            notices.append("Explication rédigée sans IA : le modèle était indisponible.")
+            notices.append(translate("agent.model_unavailable_notice", language))
         return self._explained_response(session_id, reply, author, criteria, follow_up_question, outcome, notices)
 
     @staticmethod

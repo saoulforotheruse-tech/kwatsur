@@ -11,7 +11,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from app.schemas.criteria import SearchCriteria, normalize_text
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import UNSPECIFIED_PROPERTY_TYPE, PropertyRead
+from app.services.messages import translate
 from app.services.money import format_money, format_price, price_in
 
 # Mots trop vagues pour prouver qu'une préférence est mentionnée dans une annonce.
@@ -75,55 +77,68 @@ class RankingService:
         self.now = now
 
     def rank(
-        self, properties: list[PropertyRead], criteria: SearchCriteria
+        self,
+        properties: list[PropertyRead],
+        criteria: SearchCriteria,
+        language: Language = DEFAULT_LANGUAGE,
     ) -> list[RankedProperty]:
-        ranked = [self.evaluate(item, criteria) for item in properties]
+        ranked = [self.evaluate(item, criteria, language) for item in properties]
         # Départage reproductible : points, puis loyer le plus bas, puis identifiant.
         ranked.sort(key=lambda item: (-item.match_points, item.property.monthly_rent, str(item.property.id)))
         return ranked
 
-    def evaluate(self, property_record: PropertyRead, criteria: SearchCriteria) -> RankedProperty:
+    def evaluate(
+        self,
+        property_record: PropertyRead,
+        criteria: SearchCriteria,
+        language: Language = DEFAULT_LANGUAGE,
+    ) -> RankedProperty:
+        """Points et explications d'une annonce ; les textes sont rédigés dans `language`."""
         result = RankedProperty(property=property_record)
-        self._explain_mandatory_criteria(result, criteria)
+        self._explain_mandatory_criteria(result, criteria, language)
         self._score_city_in_address(result, criteria)
-        self._score_neighborhood(result, criteria)
-        self._score_bedrooms(result, criteria)
-        self._score_amenities(result, criteria)
-        self._score_budget(result, criteria)
-        self._score_preferences(result, criteria)
-        self._score_freshness_and_detail(result)
+        self._score_neighborhood(result, criteria, language)
+        self._score_bedrooms(result, criteria, language)
+        self._score_amenities(result, criteria, language)
+        self._score_budget(result, criteria, language)
+        self._score_preferences(result, criteria, language)
+        self._score_freshness_and_detail(result, language)
         return result
 
-    def _explain_mandatory_criteria(self, result: RankedProperty, criteria: SearchCriteria) -> None:
+    def _explain_mandatory_criteria(self, result: RankedProperty, criteria: SearchCriteria, language: Language) -> None:
         listing = result.property
         if criteria.city and isinstance(listing.id, str):
             # Annonce internationale : seule l'adresse est connue ; la ville est vérifiée dedans.
             address = normalize_text(listing.location_description or "")
             if address and normalize_text(criteria.city) not in address:
-                result.tradeoffs.append(
-                    f"Adresse indiquée : {listing.location_description}, qui ne mentionne pas {criteria.city}."
-                )
+                result.tradeoffs.append(translate(
+                    "rank.address_mismatch", language,
+                    address=listing.location_description, city=criteria.city,
+                ))
             else:
-                result.reasons.append(f"Adresse : {listing.location_description or listing.city}.")
+                address = listing.location_description or listing.city
+                result.reasons.append(translate("rank.address", language, address=address))
         elif criteria.city:
-            result.reasons.append(f"Situé à {listing.city}.")
+            result.reasons.append(translate("rank.located", language, city=listing.city))
         if criteria.property_type:
             if listing.property_type == UNSPECIFIED_PROPERTY_TYPE:
                 result.to_verify.append(
-                    f"Type de logement non précisé par l'annonce : vérifiez qu'il s'agit bien d'un(e) {criteria.property_type}."
+                    translate("rank.type_unknown", language, property_type=criteria.property_type)
                 )
             else:
-                result.reasons.append(f"Type de logement : {listing.property_type}.")
+                result.reasons.append(translate("rank.type", language, property_type=listing.property_type))
         if criteria.max_rent is not None:
             budget = format_money(criteria.max_rent, criteria.budget_currency)
             if price_in(listing, criteria.budget_currency) is None:
-                result.to_verify.append(
-                    f"Prix de {format_price(listing)} : comparez-le vous-même à votre budget "
-                    f"({budget}), aucune conversion n'est faite."
-                )
+                result.to_verify.append(translate(
+                    "rank.price_not_comparable", language,
+                    price=format_price(listing, language), budget=budget,
+                ))
             else:
-                label = "Loyer" if listing.transaction_type == "rent" else "Prix"
-                result.reasons.append(f"{label} de {format_price(listing)}, dans votre budget (maximum {budget}).")
+                key = "rank.rent_in_budget" if listing.transaction_type == "rent" else "rank.price_in_budget"
+                result.reasons.append(
+                    translate(key, language, price=format_price(listing, language), budget=budget)
+                )
 
     def _score_city_in_address(self, result: RankedProperty, criteria: SearchCriteria) -> None:
         """Annonce internationale dont l'adresse cite la ville demandée : classée avant les autres."""
@@ -132,58 +147,61 @@ class RankingService:
             if normalize_text(criteria.city) in normalize_text(listing.location_description or ""):
                 result.match_points += self.weights.neighborhood_match
 
-    def _score_neighborhood(self, result: RankedProperty, criteria: SearchCriteria) -> None:
+    def _score_neighborhood(self, result: RankedProperty, criteria: SearchCriteria, language: Language) -> None:
         if not criteria.neighborhood:
             return
         listing = result.property
         if not listing.neighborhood:
-            result.to_verify.append("Quartier non renseigné par l'annonce.")
+            result.to_verify.append(translate("rank.neighborhood_unknown", language))
         elif normalize_text(criteria.neighborhood) in normalize_text(listing.neighborhood):
             result.match_points += self.weights.neighborhood_match
-            result.reasons.append(f"Dans le quartier souhaité ({listing.neighborhood}).")
-        else:
-            result.tradeoffs.append(
-                f"Situé à {listing.neighborhood}, pas à {criteria.neighborhood}."
+            result.reasons.append(
+                translate("rank.neighborhood_match", language, neighborhood=listing.neighborhood)
             )
+        else:
+            result.tradeoffs.append(translate(
+                "rank.neighborhood_other", language,
+                actual=listing.neighborhood, wanted=criteria.neighborhood,
+            ))
 
-    def _score_bedrooms(self, result: RankedProperty, criteria: SearchCriteria) -> None:
+    def _score_bedrooms(self, result: RankedProperty, criteria: SearchCriteria, language: Language) -> None:
         bedrooms = result.property.bedrooms
         if criteria.bedrooms is None:
             return
         if bedrooms is None:
-            result.to_verify.append("Nombre de chambres non renseigné par l'annonce.")
+            result.to_verify.append(translate("rank.bedrooms_unknown", language))
         elif bedrooms == criteria.bedrooms:
             result.match_points += self.weights.exact_bedrooms
-            result.reasons.append(f"{bedrooms} chambre(s), comme demandé.")
+            result.reasons.append(translate("rank.bedrooms_exact", language, count=bedrooms))
         else:
             result.match_points += self.weights.extra_bedrooms
             result.reasons.append(
-                f"{bedrooms} chambres (vous en demandiez au moins {criteria.bedrooms})."
+                translate("rank.bedrooms_more", language, count=bedrooms, wanted=criteria.bedrooms)
             )
 
-    def _score_amenities(self, result: RankedProperty, criteria: SearchCriteria) -> None:
+    def _score_amenities(self, result: RankedProperty, criteria: SearchCriteria, language: Language) -> None:
         listing = result.property
-        for required, value, label in (
-            (criteria.water_available, listing.water_available, "eau"),
-            (criteria.electricity_available, listing.electricity_available, "électricité"),
+        for required, value, amenity in (
+            (criteria.water_available, listing.water_available, "water"),
+            (criteria.electricity_available, listing.electricity_available, "electricity"),
         ):
             if not required:
                 continue
             if value is True:
                 result.match_points += self.weights.confirmed_amenity
-                result.reasons.append(f"Accès à l'{label} indiqué par l'annonce.")
+                result.reasons.append(translate(f"rank.{amenity}_confirmed", language))
             else:
-                result.to_verify.append(f"Accès à l'{label} non précisé par l'annonce.")
+                result.to_verify.append(translate(f"rank.{amenity}_unknown", language))
 
         if criteria.furnished is not None:
-            wanted = "meublé" if criteria.furnished else "non meublé"
+            wanted = translate("rank.furnished" if criteria.furnished else "rank.unfurnished", language)
             if listing.furnished is None:
-                result.to_verify.append(f"L'annonce ne précise pas si le logement est {wanted}.")
+                result.to_verify.append(translate("rank.furnished_unknown", language, wanted=wanted))
             elif listing.furnished == criteria.furnished:
                 result.match_points += self.weights.furnished_match
-                result.reasons.append(f"Logement {wanted}, comme souhaité.")
+                result.reasons.append(translate("rank.furnished_match", language, wanted=wanted))
 
-    def _score_budget(self, result: RankedProperty, criteria: SearchCriteria) -> None:
+    def _score_budget(self, result: RankedProperty, criteria: SearchCriteria, language: Language) -> None:
         if not criteria.max_rent:
             return
         price = price_in(result.property, criteria.budget_currency)
@@ -192,17 +210,17 @@ class RankingService:
         headroom = (criteria.max_rent - price) / criteria.max_rent
         result.match_points += round(self.weights.budget_headroom_max * max(headroom, 0))
         if headroom >= 0.10:
-            result.reasons.append(f"Prix {round(headroom * 100)} % sous votre budget maximum.")
+            result.reasons.append(translate("rank.under_budget", language, percent=round(headroom * 100)))
 
-    def _score_preferences(self, result: RankedProperty, criteria: SearchCriteria) -> None:
+    def _score_preferences(self, result: RankedProperty, criteria: SearchCriteria, language: Language) -> None:
         for preference in criteria.preferences:
             if is_mentioned(preference, result.property):
                 result.match_points += self.weights.preference_mentioned
-                result.reasons.append(f"« {preference} » est mentionné dans l'annonce.")
+                result.reasons.append(translate("rank.preference_found", language, preference=preference))
             else:
-                result.to_verify.append(f"« {preference} » : non mentionné dans l'annonce.")
+                result.to_verify.append(translate("rank.preference_missing", language, preference=preference))
 
-    def _score_freshness_and_detail(self, result: RankedProperty) -> None:
+    def _score_freshness_and_detail(self, result: RankedProperty, language: Language) -> None:
         listing = result.property
         if listing.last_seen_at is not None:
             seen_at = listing.last_seen_at
@@ -210,7 +228,7 @@ class RankingService:
                 seen_at = seen_at.replace(tzinfo=timezone.utc)
             if (self.now() - seen_at).days <= self.weights.recent_days:
                 result.match_points += self.weights.recent_listing
-                result.reasons.append("Annonce observée récemment par la source.")
+                result.reasons.append(translate("rank.recent", language))
 
         known_details = sum(
             value is not None

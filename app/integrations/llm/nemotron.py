@@ -17,6 +17,7 @@ from app.integrations.llm.base import ChatTurn, ReplyContext
 from app.integrations.llm.openai_compatible import ChatCompletionClient
 from app.schemas.chat import ReplyAuthor
 from app.schemas.criteria import CriteriaExtraction, SearchCriteria
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.submission import ListingExtraction, ListingFields
 
 logger = logging.getLogger(__name__)
@@ -44,12 +45,17 @@ class NemotronProvider:
         self.name = name
 
     def extract_criteria(
-        self, message: str, history: list[ChatTurn], current: SearchCriteria
+        self,
+        message: str,
+        history: list[ChatTurn],
+        current: SearchCriteria,
+        language: Language = DEFAULT_LANGUAGE,
     ) -> CriteriaExtraction:
         request = {
             "criteres_actuels": current.model_dump(),
             "conversation_recente": [asdict(turn) for turn in history],
             "nouveau_message": message,
+            "langue_de_reponse": language,
         }
         messages = [
             {"role": "system", "content": load_prompt("criteria_extraction.md")},

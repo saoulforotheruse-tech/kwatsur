@@ -77,6 +77,8 @@ class Clarification:
     trigger: ClarificationTrigger
     question: str
     options: list[str]
+    # Identifiants des intentions proposées : permettent de traduire les options affichées.
+    option_ids: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,10 @@ def bind_ranks(prompt: str) -> list[int]:
 
 def _options(registry: IntentRegistry, candidates: list[IntentCandidate]) -> list[str]:
     return [registry.get(candidate.intent_id).label for candidate in candidates[:MAX_OPTIONS]]
+
+
+def _option_ids(candidates: list[IntentCandidate]) -> list[str]:
+    return [candidate.intent_id for candidate in candidates[:MAX_OPTIONS]]
 
 
 def interpret(
@@ -147,11 +153,13 @@ def interpret(
             "low-band",
             "Je ne suis pas sûr de comprendre. Que souhaitez-vous faire ?",
             _options(registry, candidates),
+            _option_ids(candidates),
         )
     elif band == "medium" and alternates and top.score - alternates[0].score < TIE_WINDOW:
         clarification = Clarification(
             "tie", "Votre demande peut se comprendre de deux façons. Que souhaitez-vous faire ?",
             _options(registry, candidates[:2]),
+            _option_ids(candidates[:2]),
         )
     elif intent.requires_active_search and not has_active_search:
         clarification = Clarification(
@@ -159,6 +167,7 @@ def interpret(
             "Je n'ai pas encore de résultats à utiliser. Décrivez d'abord le logement recherché "
             "(ville, budget, nombre de chambres…).",
             [registry.get("housing.search").label],
+            ["housing.search"],
         )
     elif any(name not in parameters for name in intent.required_parameters):
         clarification = Clarification(
@@ -170,6 +179,7 @@ def interpret(
         clarification = Clarification(
             "high-risk", "Cette action est sensible. Pouvez-vous préciser ce que vous voulez faire ?",
             _options(registry, candidates),
+            _option_ids(candidates),
         )
 
     return Interpretation(

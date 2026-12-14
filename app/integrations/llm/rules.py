@@ -18,6 +18,7 @@ from app.schemas.criteria import (
     SearchCriteria,
     normalize_text,
 )
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.submission import ListingExtraction, ListingFields
 
 NUMBER_WORDS = {"un": 1, "une": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6}
@@ -150,8 +151,13 @@ class RuleBasedProvider:
     name: ReplyAuthor = "rules"
 
     def extract_criteria(
-        self, message: str, _history: list[ChatTurn], current: SearchCriteria
+        self,
+        message: str,
+        _history: list[ChatTurn],
+        current: SearchCriteria,
+        _language: Language = DEFAULT_LANGUAGE,
     ) -> CriteriaExtraction:
+        # Les règles ne posent aucune question : la langue n'a pas d'effet ici.
         return parse_criteria(message, current)
 
     def extract_listing(

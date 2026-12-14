@@ -107,7 +107,7 @@ function createPropertyCard(result, handlers, bestPoints, index) {
   card.style.setProperty("animation-delay", `${Math.min(index, 8) * 0.05}s`);
 
   const top = createElement("div", null, "card-top");
-  top.append(createElement("span", `N°${result.rank}`, "rank-badge"));
+  top.append(createElement("span", t("card.rank", { rank: result.rank }), "rank-badge"));
   const badges = createElement("div", null, "badges");
   if (property.source_is_demo) {
     badges.append(createElement("span", t("card.demo"), "badge demo"));
@@ -179,28 +179,28 @@ export function renderComparison(container, properties) {
     return;
   }
   const rows = [
-    ["Lieu", (p) => [p.neighborhood, p.city].filter(Boolean).join(", ")],
-    ["Prix", formatRent],
-    ["Type", (p) => p.property_type],
-    ["Chambres", (p) => (p.bedrooms == null ? null : formatBedrooms(p.bedrooms))],
-    ["Salles de bain", (p) => p.bathrooms],
-    ["Meublé", (p) => (p.furnished == null ? null : formatBoolean(p.furnished))],
-    ["Eau", (p) => (p.water_available == null ? null : formatBoolean(p.water_available))],
-    ["Électricité", (p) => (p.electricity_available == null ? null : formatBoolean(p.electricity_available))],
-    ["Disponibilité", (p) => formatListingStatus(p.listing_status)],
-    ["Source", (p) => `${p.source_name}${p.source_is_demo ? " (fictive)" : ""}`],
+    ["location", (p) => [p.neighborhood, p.city].filter(Boolean).join(", ")],
+    ["price", formatRent],
+    ["type", (p) => p.property_type],
+    ["bedrooms", (p) => (p.bedrooms == null ? null : formatBedrooms(p.bedrooms))],
+    ["bathrooms", (p) => p.bathrooms],
+    ["furnished", (p) => (p.furnished == null ? null : formatBoolean(p.furnished))],
+    ["water", (p) => (p.water_available == null ? null : formatBoolean(p.water_available))],
+    ["electricity", (p) => (p.electricity_available == null ? null : formatBoolean(p.electricity_available))],
+    ["availability", (p) => formatListingStatus(p.listing_status)],
+    ["source", (p) => `${p.source_name}${p.source_is_demo ? t("comparison.demoSuffix") : ""}`],
   ];
 
   const table = createElement("table", null, "comparison-table");
   const head = table.createTHead().insertRow();
-  head.append(createElement("th", "Critère"));
+  head.append(createElement("th", t("comparison.criterion")));
   for (const property of properties) {
     head.append(createElement("th", property.title));
   }
   const body = table.createTBody();
-  for (const [label, valueFor] of rows) {
+  for (const [rowKey, valueFor] of rows) {
     const row = body.insertRow();
-    row.append(createElement("th", label));
+    row.append(createElement("th", t(`comparison.row.${rowKey}`)));
     for (const property of properties) {
       const value = valueFor(property);
       const known = value !== null && value !== undefined && value !== "";

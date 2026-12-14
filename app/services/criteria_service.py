@@ -12,23 +12,10 @@ from app.schemas.criteria import (
     known_neighborhood,
     normalize_text,
 )
+from app.schemas.language import DEFAULT_LANGUAGE, Language
+from app.services.messages import MESSAGES, translate
 from app.services.money import format_money
 
-FIELD_LABELS = {
-    "country": "pays",
-    "currency": "monnaie du budget",
-    "transaction": "location ou achat",
-    "city": "ville",
-    "neighborhood": "quartier",
-    "property_type": "type de logement",
-    "min_rent": "loyer minimum",
-    "max_rent": "budget maximum",
-    "bedrooms": "nombre de chambres",
-    "water_available": "accès à l'eau",
-    "electricity_available": "accès à l'électricité",
-    "furnished": "meublé",
-    "preferences": "préférences",
-}
 
 
 def _drop_blank_strings(updates: dict[str, Any]) -> dict[str, Any]:
@@ -41,15 +28,17 @@ def _drop_blank_strings(updates: dict[str, Any]) -> dict[str, Any]:
 
 
 def merge_criteria(
-    current: SearchCriteria, extraction: CriteriaExtraction
+    current: SearchCriteria, extraction: CriteriaExtraction, language: Language = DEFAULT_LANGUAGE
 ) -> tuple[SearchCriteria, list[str]]:
     """Fusionne, puis déduit la ville d'un quartier connu (« Bastos » → Yaoundé)."""
-    criteria, notices = _apply_updates(current, extraction)
-    located, notice = locate_neighborhood(criteria)
+    criteria, notices = _apply_updates(current, extraction, language)
+    located, notice = locate_neighborhood(criteria, language)
     return located, notices + ([notice] if notice else [])
 
 
-def locate_neighborhood(criteria: SearchCriteria) -> tuple[SearchCriteria, str | None]:
+def locate_neighborhood(
+    criteria: SearchCriteria, language: Language = DEFAULT_LANGUAGE
+) -> tuple[SearchCriteria, str | None]:
     """Corrige un quartier donné comme ville et complète la ville d'un quartier connu.
 
     Seuls les quartiers sans ambiguïté sont utilisés ; une ville déjà donnée n'est jamais remplacée
@@ -63,18 +52,18 @@ def locate_neighborhood(criteria: SearchCriteria) -> tuple[SearchCriteria, str |
         updated = criteria.model_copy(update={
             "city": city, "neighborhood": criteria.neighborhood or name, "country": LOCAL_DEFAULT_COUNTRY,
         })
-        return updated, f"{name} est un quartier de {city} : recherche à {city}."
+        return updated, translate("criteria.neighborhood_located", language, name=name, city=city)
     if criteria.neighborhood is not None:
         found = known_neighborhood(criteria.neighborhood)
         if found is not None:
             name, city = found
             located = criteria.model_copy(update={"city": city, "country": LOCAL_DEFAULT_COUNTRY})
-            return located, f"{name} est un quartier de {city} : recherche à {city}."
+            return located, translate("criteria.neighborhood_located", language, name=name, city=city)
     return criteria, None
 
 
 def _apply_updates(
-    current: SearchCriteria, extraction: CriteriaExtraction
+    current: SearchCriteria, extraction: CriteriaExtraction, language: Language
 ) -> tuple[SearchCriteria, list[str]]:
     """Applique retraits puis mises à jour ; une valeur invalide est ignorée et signalée."""
     merged: dict[str, Any] = current.model_dump()
@@ -108,9 +97,10 @@ def _apply_updates(
             SearchCriteria.model_validate(candidate)
             merged = candidate
         except ValidationError:
-            rejected.append(FIELD_LABELS.get(field_name, field_name))
+            label_key = f"field.{field_name}"
+            rejected.append(translate(label_key, language) if label_key in MESSAGES else field_name)
     notices = (
-        [f"Valeur non retenue car invalide : {', '.join(rejected)}."] if rejected else []
+        [translate("criteria.invalid_value", language, fields=", ".join(rejected))] if rejected else []
     )
     return SearchCriteria.model_validate(merged), notices
 
@@ -129,21 +119,20 @@ def _keep_place_consistent(merged: dict[str, Any], updates: dict[str, Any]) -> N
         merged["neighborhood"] = None
 
 
-def relaxation_suggestions(criteria: SearchCriteria) -> list[str]:
+def relaxation_suggestions(criteria: SearchCriteria, language: Language = DEFAULT_LANGUAGE) -> list[str]:
     """Critères qu'il est raisonnable d'assouplir quand aucun logement ne correspond."""
     suggestions: list[str] = []
     if criteria.max_rent is not None:
-        suggestions.append(
-            f"augmenter le budget maximum (actuellement {format_money(criteria.max_rent, criteria.budget_currency)})"
-        )
+        amount = format_money(criteria.max_rent, criteria.budget_currency)
+        suggestions.append(translate("relax.max_rent", language, amount=amount))
     if criteria.bedrooms:
-        suggestions.append(f"réduire le nombre de chambres (actuellement {criteria.bedrooms})")
+        suggestions.append(translate("relax.bedrooms", language, count=criteria.bedrooms))
     if criteria.property_type:
-        suggestions.append(f"accepter un autre type que « {criteria.property_type} »")
+        suggestions.append(translate("relax.property_type", language, property_type=criteria.property_type))
     if criteria.furnished is not None:
-        suggestions.append("ne plus exiger un logement meublé ou non meublé")
+        suggestions.append(translate("relax.furnished", language))
     if criteria.min_rent is not None:
-        suggestions.append("retirer le loyer minimum")
+        suggestions.append(translate("relax.min_rent", language))
     if criteria.city:
-        suggestions.append(f"chercher dans une autre ville que {criteria.city}")
+        suggestions.append(translate("relax.city", language, city=criteria.city))
     return suggestions

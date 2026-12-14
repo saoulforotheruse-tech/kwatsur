@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.api.dependencies import ImageServiceDependency, SearchServiceDependency
 from app.schemas.criteria import SearchCriteria
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import (
     ContactDraftResponse,
     PropertyRead,
@@ -23,8 +24,8 @@ def search_properties(
     image_service: ImageServiceDependency,
     filters: Annotated[PropertySearch, Query()],
 ) -> PropertySearchResponse:
-    criteria = SearchCriteria.model_validate(filters.model_dump(exclude={"limit"}))
-    outcome = search_service.search(criteria, filters.limit)
+    criteria = SearchCriteria.model_validate(filters.model_dump(exclude={"limit", "language"}))
+    outcome = search_service.search(criteria, filters.limit, filters.language)
     return PropertySearchResponse(
         total=outcome.total,
         data_source=outcome.data_source,
@@ -44,9 +45,9 @@ def get_property(property_id: str, search_service: SearchServiceDependency) -> P
     summary="Préparer un message de prise de contact (aucun envoi)",
 )
 def create_contact_draft(
-    property_id: str, search_service: SearchServiceDependency
+    property_id: str, search_service: SearchServiceDependency, language: Language = DEFAULT_LANGUAGE
 ) -> ContactDraftResponse:
-    return build_contact_draft(_get_or_404(property_id, search_service))
+    return build_contact_draft(_get_or_404(property_id, search_service), language)
 
 
 def _get_or_404(property_id: str, search_service: SearchServiceDependency) -> PropertyRead:

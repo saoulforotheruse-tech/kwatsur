@@ -12,10 +12,11 @@ from app.integrations.data.untera import (
 )
 from app.schemas.criteria import CriteriaExtraction, SearchCriteria
 from app.services.criteria_service import merge_criteria
+from app.services.messages import translate
 from app.services.money import format_price
 from app.services.ranking_service import RankingService
 from app.services.risk_service import RiskService
-from app.services.search_service import RENT_FALLBACK_NOTICE, UNTERA_NOT_CONFIGURED, SearchService
+from app.services.search_service import SearchService
 from tests.factories import make_listing
 
 ORIGIN = "https://api.untera.test"
@@ -152,7 +153,7 @@ def test_rent_request_falls_back_to_available_offers_clearly() -> None:
     outcome = make_service(remote).search(criteria)
     assert outcome.data_source == "untera"
     assert [result.property.id for result in outcome.results] == ["a"]
-    assert RENT_FALLBACK_NOTICE in outcome.notices
+    assert translate("search.rent_fallback") in outcome.notices
     # Le budget mensuel n'est pas appliqué au prix de vente lors du repli.
     assert remote.queries[1].max_rent is None and remote.queries[1].transaction is None
 
@@ -163,7 +164,7 @@ def test_rentals_found_are_not_mixed_with_sales() -> None:
     remote = FakeUnteraSource([rental], [sale("a", 300000)])
     outcome = make_service(remote).search(SearchCriteria(country="US", transaction="rent"))
     assert [result.property.id for result in outcome.results] == ["idealista_123"]
-    assert RENT_FALLBACK_NOTICE not in outcome.notices
+    assert translate("search.rent_fallback") not in outcome.notices
 
 
 def test_budget_in_other_currency_is_not_converted() -> None:
@@ -179,7 +180,7 @@ def test_missing_key_is_said_without_local_fallback() -> None:
     local = LocalSource()
     service = SearchService(local, RankingService(), RiskService(), international_source=None)
     outcome = service.search(SearchCriteria(country="FR", city="Paris"))
-    assert outcome.total == 0 and outcome.notices == [UNTERA_NOT_CONFIGURED] and not local.called
+    assert outcome.total == 0 and outcome.notices == [translate("search.untera_not_configured")] and not local.called
 
 
 def test_changing_country_drops_old_city() -> None:

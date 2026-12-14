@@ -1,45 +1,40 @@
-"""Politesses reconnues en dur, avec une réponse fixe.
+"""Politesses reconnues en dur, avec une réponse fixe dans la langue de l'utilisateur.
 
 Seul un message composé uniquement de ces formules reçoit une réponse fixe : « bonjour, je
-cherche un studio à Douala » contient une demande et part vers la recherche.
+cherche un studio à Douala » contient une demande et part vers la recherche. Les formules sont
+reconnues en français comme en anglais ; la réponse suit la langue choisie dans l'interface.
 """
 
 import re
 
 from app.engines.scout.registry import normalize_prompt
-
-HOW_ARE_YOU_REPLY = (
-    "Je vais bien, merci ! Je peux vous aider à trouver un logement à louer au Cameroun. "
-    "Dites-moi la ville, le quartier, votre budget ou le nombre de chambres."
-)
-GREETING_REPLY = (
-    "Bonjour ! Je vous aide à trouver un logement à louer au Cameroun. "
-    "Dites-moi la ville, le quartier, votre budget ou le nombre de chambres."
-)
-THANKS_REPLY = "Avec plaisir ! N'hésitez pas si vous voulez affiner la recherche."
-GOODBYE_REPLY = "Au revoir et bonne recherche !"
-ABOUT_REPLY = (
-    "Je suis Kwatsur, un assistant de recherche de logements à louer au Cameroun. "
-    "Décrivez ce que vous cherchez (ville, quartier, budget, chambres), même en plusieurs messages : "
-    "je garde le fil de la conversation."
-)
+from app.schemas.language import DEFAULT_LANGUAGE, Language
+from app.services.messages import translate
 
 # Ordre = priorité de la réponse quand plusieurs formules sont combinées.
+# Chaque entrée : clé du catalogue de messages, formules reconnues (texte normalisé).
 SMALL_TALK: tuple[tuple[str, tuple[str, ...]], ...] = (
-    (ABOUT_REPLY, (
+    ("smalltalk.about", (
         "qui es tu", "qui etes vous", "que sais tu faire", "que peux tu faire",
         "tu fais quoi", "comment ca marche", "comment tu marches",
+        "who are you", "what can you do", "what do you do", "how does it work",
     )),
-    (HOW_ARE_YOU_REPLY, (
+    ("smalltalk.how_are_you", (
         "comment ca va", "comment vas tu", "comment allez vous", "ca va", "ca va bien",
         "tu vas bien", "vous allez bien", "la forme", "quoi de neuf",
+        "how are you", "how are you doing", "how is it going", "what s up",
     )),
-    (GOODBYE_REPLY, (
+    ("smalltalk.goodbye", (
         "au revoir", "bye", "bye bye", "a plus", "a bientot", "bonne journee", "bonne soiree", "bonne nuit",
+        "goodbye", "see you", "see you soon", "have a nice day", "good night",
     )),
-    (THANKS_REPLY, ("merci", "merci beaucoup", "merci bien", "ok merci", "super merci")),
-    (GREETING_REPLY, (
+    ("smalltalk.thanks", (
+        "merci", "merci beaucoup", "merci bien", "ok merci", "super merci",
+        "thanks", "thank you", "thank you very much", "thanks a lot", "ok thanks",
+    )),
+    ("smalltalk.greeting", (
         "bonjour", "bonsoir", "salut", "hello", "hi", "coucou", "bjr", "slt", "yo", "hey", "bonjour a vous",
+        "good morning", "good afternoon", "good evening",
     )),
 )
 ALL_PHRASES = sorted(
@@ -48,7 +43,7 @@ ALL_PHRASES = sorted(
 PHRASE_PATTERN = re.compile(r"\b(" + "|".join(re.escape(phrase) for phrase in ALL_PHRASES) + r")\b")
 
 
-def small_talk_reply(message: str) -> str | None:
+def small_talk_reply(message: str, language: Language = DEFAULT_LANGUAGE) -> str | None:
     """Réponse fixe si le message n'est fait que de politesses, sinon `None`."""
     text = re.sub(r"[^a-z0-9 ]", " ", normalize_prompt(message))
     text = re.sub(r"\s+", " ", text).strip()
@@ -57,7 +52,7 @@ def small_talk_reply(message: str) -> str | None:
     found = set(PHRASE_PATTERN.findall(text))
     if not found or PHRASE_PATTERN.sub(" ", text).strip():
         return None
-    for reply, phrases in SMALL_TALK:
+    for message_key, phrases in SMALL_TALK:
         if found.intersection(phrases):
-            return reply
+            return translate(message_key, language)
     return None

@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api", tags=["agent"])
     summary="Envoyer un message à l'agent Kwatsur",
 )
 def chat(request: ChatRequest, agent: AgentServiceDependency) -> ChatResponse:
-    return agent.handle_message(request.message.strip(), request.conversation_id)
+    return agent.handle_message(request.message.strip(), request.conversation_id, request.language)
 
 
 @router.get(

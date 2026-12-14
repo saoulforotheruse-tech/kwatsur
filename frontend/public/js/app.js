@@ -8,7 +8,7 @@ import {
 import { createImageFigure } from "./components/images.js";
 import { renderSubmission } from "./components/submission_panel.js";
 import { VoiceMode, voiceSupported } from "./components/voice_mode.js";
-import { t } from "./i18n/index.js";
+import { applyTranslations, initLanguageSwitch, t } from "./i18n/index.js";
 import {
   createContactDraft,
   fetchConversation,
@@ -270,7 +270,7 @@ async function openContactDraft(property) {
     elements.contactMessage.value = draft.message;
     elements.contactNotice.textContent = draft.notice;
     elements.contactDetails.textContent = draft.contact_information
-      ? `Coordonnées fournies par la source : ${draft.contact_information}`
+      ? t("contact.details", { contact: draft.contact_information })
       : "";
     elements.contactDialog.showModal();
   } catch (error) {
@@ -410,6 +410,9 @@ elements.voiceStop.addEventListener("click", () => voiceMode.stop());
 elements.photoInput.addEventListener("change", uploadPhoto);
 elements.generateForm.addEventListener("submit", submitGeneration);
 
+// Textes statiques dans la langue choisie, puis sélecteur FR / EN (recharge la page au changement).
+applyTranslations();
+initLanguageSwitch(document.querySelector("#language-switch"));
 showSystemStatus();
 showGeneratorStatus();
 restoreConversation();

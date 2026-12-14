@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
 
 from app.schemas.image import ImageRead
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 
 DataSourceName = Literal["postgres", "zetaris", "untera"]
 # Type de logement que la source ne précise pas : ne fait jamais échouer le critère « type ».
@@ -27,6 +28,8 @@ class PropertySearch(BaseModel):
     electricity_available: bool | None = None
     furnished: bool | None = None
     limit: int = Field(default=20, ge=1, le=100)
+    # Langue des explications (raisons, points à vérifier, signaux) : « fr » par défaut ou « en ».
+    language: Language = DEFAULT_LANGUAGE
 
     @model_validator(mode="after")
     def validate_rent_range(self) -> "PropertySearch":

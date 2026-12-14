@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 from app.schemas.chat import ReplyAuthor
 from app.schemas.criteria import CriteriaExtraction, SearchCriteria
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.submission import ListingExtraction, ListingFields
 
 
@@ -27,14 +28,22 @@ class ReplyContext:
     notices: list[str] = field(default_factory=list)
     # Derniers messages : pour comprendre « elle », « le premier »… jamais comme source de faits.
     conversation_history: list[ChatTurn] = field(default_factory=list)
+    # Langue de la réponse choisie par l'utilisateur (« fr » ou « en »).
+    reply_language: Language = DEFAULT_LANGUAGE
 
 
 class LLMProvider(Protocol):
     name: ReplyAuthor
 
     def extract_criteria(
-        self, message: str, history: list[ChatTurn], current: SearchCriteria
-    ) -> CriteriaExtraction: ...
+        self,
+        message: str,
+        history: list[ChatTurn],
+        current: SearchCriteria,
+        language: Language = DEFAULT_LANGUAGE,
+    ) -> CriteriaExtraction:
+        """Critères exprimés dans le message ; une question éventuelle est rédigée dans `language`."""
+        ...
 
     def write_reply(self, context: ReplyContext) -> str: ...
 

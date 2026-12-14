@@ -1,6 +1,6 @@
 import { createGallery } from "./components/images.js";
 import { createElement, formatBoolean, formatDate, formatFcfa } from "./utils/format.js";
-import { t } from "./i18n/index.js";
+import { applyTranslations, initLanguageSwitch, t } from "./i18n/index.js";
 import { fetchAdminSubmissions, reviewSubmission } from "./services/api.js";
 
 // Le jeton reste dans l'onglet (sessionStorage) : il n'est jamais écrit dans le code ni l'URL.
@@ -58,7 +58,7 @@ function formatValue(name, value) {
   if (typeof value === "boolean") {
     return formatBoolean(value);
   }
-  return name === "monthly_rent" ? `${formatFcfa(value)} / mois` : String(value);
+  return name === "monthly_rent" ? `${formatFcfa(value)} ${t("card.priceRent")}` : String(value);
 }
 
 function createSubmissionCard(submission) {
@@ -162,6 +162,8 @@ elements.logout.addEventListener("click", () => {
   elements.token.focus();
 });
 
+applyTranslations();
+initLanguageSwitch(document.querySelector("#language-switch"));
 elements.token.value = readToken();
 if (elements.token.value) {
   loadSubmissions();

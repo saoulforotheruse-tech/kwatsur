@@ -197,3 +197,31 @@ def test_chat_shows_untera_photos_on_request(
     assert [image["url"] for image in body["images"]] == house.photo_urls[:4]
     assert all(image["is_ai_generated"] is False for image in body["images"])
     assert "annonce d'origine" in body["reply"]
+
+
+def test_chat_language_is_validated(client: TestClient) -> None:
+    assert client.post("/api/chat", json={"message": "Hello", "language": "de"}).status_code == 422
+
+
+def test_chat_in_english_passes_language_to_model_and_explanations(
+    client: TestClient, mock_llm: MockLLMProvider
+) -> None:
+    mock_llm.extraction_rule = scripted_extractions(
+        {"intent": "search", "updates": {"city": "Douala", "max_rent": 150000}}
+    )
+
+    chat = client.post("/api/chat", json={"message": "A home in Douala, 150,000 max", "language": "en"})
+
+    assert chat.status_code == 200
+    assert mock_llm.received_languages == ["en"]
+    assert mock_llm.received_contexts[0].reply_language == "en"
+    reasons = [reason for result in chat.json()["results"] for reason in result["reasons"]]
+    assert "Located in Douala." in reasons
+
+
+def test_contact_draft_in_english(client: TestClient) -> None:
+    draft = client.post("/api/properties/1/contact-draft?language=en")
+
+    assert draft.status_code == 200
+    assert draft.json()["message"].startswith("Hello,")
+    assert "Kwatsur sends no message" in draft.json()["notice"]

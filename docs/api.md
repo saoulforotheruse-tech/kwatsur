@@ -10,7 +10,7 @@ Documentation interactive générée par FastAPI : `/docs` (Swagger) et `/redoc`
 | GET | `/api/conversations/{conversation_id}` | Relire une conversation et ses critères |
 | GET | `/api/properties` | Recherche par filtres (sans IA) |
 | GET | `/api/properties/{id}` | Détail d'une annonce |
-| POST | `/api/properties/{id}/contact-draft` | Brouillon de message (aucun envoi) |
+| POST | `/api/properties/{id}/contact-draft` | Brouillon de message (aucun envoi ; `?language=en` pour l'anglais) |
 | GET | `/api/images/status` | Génération d'images configurée ? Images restantes aujourd'hui |
 | POST | `/api/images/generate` | Générer une illustration IA (`description`, `room`, `property_id` facultatif) |
 | GET | `/api/images/{id}` | Fichier d'une image (photo ou illustration) |
@@ -26,8 +26,10 @@ Chaque réponse du chat peut aussi contenir `images` (photos ou illustrations IA
 Requête :
 
 ```json
-{ "message": "Un deux-chambres à Douala, 150 000 FCFA max", "conversation_id": null }
+{ "message": "Un deux-chambres à Douala, 150 000 FCFA max", "conversation_id": null, "language": "fr" }
 ```
+
+`language` (facultatif) : langue des réponses, `"fr"` (défaut) ou `"en"` ; toute autre valeur renvoie `422`. Elle s'applique à la réponse rédigée par le modèle (fait `reply_language` transmis au prompt, qui traduit fidèlement les faits du backend sans en ajouter), à la question de clarification, aux réponses de secours sans IA, et aux textes calculés par le backend (`reasons`, `tradeoffs`, `to_verify`, `missing_information`, `risk_signals`, `notices`). Le dialogue de proposition d'annonce par un propriétaire reste en français.
 
 Réponse (extrait) :
 
@@ -72,11 +74,11 @@ Réponse (extrait) :
 
 `scout` résume la décision du moteur Meterless Scout Intent. `risk_level: "block"` (injection de prompt, demande de paiement) ou `clarification_options` non vide : aucun outil n'a été appelé.
 
-Codes : `403` action refusée par le contrat d'exécution, `404` conversation inconnue, `422` message vide ou trop long, `429` trop de messages, `502` réponse IA inexploitable, `503` modèle non configuré ou indisponible, base indisponible.
+Codes : `403` action refusée par le contrat d'exécution, `404` conversation inconnue, `422` message vide ou trop long ou langue inconnue, `429` trop de messages, `502` réponse IA inexploitable, `503` modèle non configuré ou indisponible, base indisponible.
 
 ## GET /api/properties
 
-Paramètres facultatifs : `city`, `neighborhood` (préférence de classement), `property_type`, `min_rent`, `max_rent`, `bedrooms` (minimum), `water_available`, `electricity_available`, `furnished`, `limit` (1 à 100). Réponse : `total`, `data_source`, `notices`, `results` (même format que ci-dessus).
+Paramètres facultatifs : `city`, `neighborhood` (préférence de classement), `property_type`, `min_rent`, `max_rent`, `bedrooms` (minimum), `water_available`, `electricity_available`, `furnished`, `limit` (1 à 100), `language` (`fr` par défaut ou `en`, langue des explications). Réponse : `total`, `data_source`, `notices`, `results` (même format que ci-dessus).
 
 ## Sémantique des critères
 

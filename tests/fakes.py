@@ -6,6 +6,7 @@ from app.core.exceptions import KwatsurError
 from app.integrations.llm.base import ChatTurn, ReplyContext
 from app.schemas.chat import ReplyAuthor
 from app.schemas.criteria import CriteriaExtraction, SearchCriteria
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.submission import ListingExtraction, ListingFields
 
 ExtractionRule = Callable[[str, SearchCriteria], CriteriaExtraction]
@@ -31,11 +32,17 @@ class MockLLMProvider:
             lambda _message, _current: ListingExtraction()
         )
         self.received_contexts: list[ReplyContext] = []
+        self.received_languages: list[Language] = []
 
     def extract_criteria(
-        self, message: str, history: list[ChatTurn], current: SearchCriteria
+        self,
+        message: str,
+        history: list[ChatTurn],
+        current: SearchCriteria,
+        language: Language = DEFAULT_LANGUAGE,
     ) -> CriteriaExtraction:
         self.received_histories.append(history)
+        self.received_languages.append(language)
         if self.extraction_error:
             raise self.extraction_error
         return self.extraction_rule(message, current)

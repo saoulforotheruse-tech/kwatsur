@@ -37,7 +37,7 @@ Après une modification, reconstruire le frontend (`docker compose up --build -d
 ## Règles de contribution
 
 - N’y mets ni secrets ni accès direct à PostgreSQL.
-- `textContent` uniquement, jamais `innerHTML` avec des données ; textes dans `public/js/i18n/`.
+- `textContent` uniquement, jamais `innerHTML` avec des données ; textes dans `public/js/i18n/` (`fr.js` par défaut, `en.js` avec les mêmes clés ; sélecteur FR / EN mémorisé dans `localStorage`, textes statiques du HTML marqués `data-i18n`).
 - Pas de script ni de style en ligne : la CSP de nginx les bloque.
 - Identité visuelle (reprise du frontend de version1.0) : polices Syne (titres) et Figtree (texte) via Google Fonts, autorisées dans la CSP ; couleurs et thème sombre définis par les variables de `public/css/styles.css`.
 - Une valeur inconnue s'affiche en pointillés avec « ? », jamais comme « non ».

@@ -1,10 +1,11 @@
-import { t } from "../i18n/index.js";
+import { currentLanguage, currentLocale, t } from "../i18n/index.js";
 
 // Mode vocal façon ChatGPT, avec les API du navigateur (Web Speech) : aucune clé, aucun serveur.
 // Écoute → transcription écrite dans la zone de message (masquée) → envoi au silence
 // → lecture de la réponse phrase par phrase → nouvelle écoute, jusqu'à « Terminer ».
 const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const LANGUAGE = "fr-FR";
+// Reconnaissance et lecture dans la langue de l'interface : « fr-FR » ou « en-US ».
+const LANGUAGE = currentLocale();
 // Chrome coupe sans prévenir une lecture d'environ 15 s avec ses voix en ligne
 // (« Google français ») : on lit donc la réponse par morceaux courts.
 const MAX_CHUNK_LENGTH = 150;
@@ -43,8 +44,11 @@ export function splitIntoChunks(text) {
   return chunks;
 }
 
-function frenchVoice() {
-  return window.speechSynthesis.getVoices().find((voice) => voice.lang?.startsWith("fr")) || null;
+// Voix de la langue active : d'abord la variante exacte (fr-FR, en-US), sinon toute voix de la langue.
+function matchingVoice() {
+  const voices = window.speechSynthesis.getVoices();
+  const exact = voices.find((voice) => voice.lang?.replace("_", "-") === LANGUAGE);
+  return exact || voices.find((voice) => voice.lang?.startsWith(currentLanguage())) || null;
 }
 
 export class VoiceMode {
@@ -181,7 +185,7 @@ export class VoiceMode {
     }
     const utterance = new SpeechSynthesisUtterance(chunks[index]);
     utterance.lang = LANGUAGE;
-    const voice = frenchVoice();
+    const voice = matchingVoice();
     if (voice) {
       utterance.voice = voice;
     }

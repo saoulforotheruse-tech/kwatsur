@@ -11,6 +11,7 @@ from app.core.exceptions import KwatsurError
 from app.integrations.data.base import ListingSource
 from app.integrations.data.untera import UnteraListingSource
 from app.schemas.criteria import LOCAL_DEFAULT_COUNTRY, SearchCriteria, normalize_text
+from app.schemas.language import DEFAULT_LANGUAGE, Language
 from app.schemas.property import (
     UNSPECIFIED_PROPERTY_TYPE,
     DataSourceName,
@@ -18,22 +19,12 @@ from app.schemas.property import (
     PropertyRead,
     PropertySearchResult,
 )
+from app.services.messages import translate
 from app.services.money import price_in
 from app.services.ranking_service import RankingService
 from app.services.risk_service import RiskService, missing_information
 
 logger = logging.getLogger(__name__)
-
-UNTERA_ATTRIBUTION = "Annonces internationales : Powered by Untera (https://untera.io)."
-UNTERA_NOT_CONFIGURED = (
-    "La recherche hors Cameroun passe par Untera, qui n'est pas configuré sur ce serveur "
-    "(UNTERA_API_KEY manquante)."
-)
-RENT_FALLBACK_NOTICE = (
-    "Aucune location trouvée sur Untera pour cette recherche. Voici les annonces disponibles : "
-    "chaque carte indique s'il s'agit d'une vente (prix de vente, pas un loyer). "
-    "Votre budget n'a pas été appliqué à ces prix."
-)
 
 
 def satisfies_mandatory_criteria(
@@ -115,12 +106,15 @@ class SearchService:
         """Vrai si le pays demandé n'est pas couvert par la source locale (pays inconnu : local)."""
         return criteria.country is not None and criteria.country not in self.local_countries
 
-    def search(self, criteria: SearchCriteria, limit: int = 20) -> SearchOutcome:
+    def search(
+        self, criteria: SearchCriteria, limit: int = 20, language: Language = DEFAULT_LANGUAGE
+    ) -> SearchOutcome:
+        """Recherche complète ; raisons, signaux et avis sont rédigés dans `language`."""
         if self.is_international(criteria):
-            return self._search_international(criteria, limit)
-        candidates, source_name, notices = self._load_candidates(criteria)
+            return self._search_international(criteria, limit, language)
+        candidates, source_name, notices = self._load_candidates(criteria, language)
         matching = [item for item in candidates if satisfies_mandatory_criteria(item, criteria)]
-        return self._outcome(len(candidates), matching, criteria, source_name, notices, limit)
+        return self._outcome(len(candidates), matching, criteria, source_name, notices, limit, language)
 
     def get_property(self, property_id: PropertyId) -> PropertyRead | None:
         if isinstance(property_id, str):
@@ -134,11 +128,16 @@ class SearchService:
                 raise
             return self.fallback_source.get_property(property_id)
 
-    def _search_international(self, criteria: SearchCriteria, limit: int) -> SearchOutcome:
+    def _search_international(
+        self, criteria: SearchCriteria, limit: int, language: Language
+    ) -> SearchOutcome:
         source = self.international_source
         if source is None or not source.is_configured:
-            return SearchOutcome(results=[], total=0, data_source="untera", notices=[UNTERA_NOT_CONFIGURED])
-        notices = [UNTERA_ATTRIBUTION]
+            return SearchOutcome(
+                results=[], total=0, data_source="untera",
+                notices=[translate("search.untera_not_configured", language)],
+            )
+        notices = [translate("search.untera_attribution", language)]
         try:
             candidates = source.find_candidates(criteria)
             matching = [item for item in candidates if satisfies_mandatory_criteria(item, criteria, True)]
@@ -153,15 +152,15 @@ class SearchService:
                     item for item in candidates if satisfies_mandatory_criteria(item, criteria, True)
                 ]
                 if matching:
-                    notices.append(RENT_FALLBACK_NOTICE)
+                    notices.append(translate("search.rent_fallback", language))
         except KwatsurError as error:
             # Pas de repli local : la base locale ne couvre pas ce pays.
             logger.warning("Untera indisponible : %s", error)
             return SearchOutcome(
                 results=[], total=0, data_source="untera",
-                notices=[f"Annonces internationales indisponibles : {error.public_message}"],
+                notices=[translate("search.international_unavailable", language, error=error.public_message)],
             )
-        return self._outcome(len(candidates), matching, criteria, "untera", notices, limit)
+        return self._outcome(len(candidates), matching, criteria, "untera", notices, limit, language)
 
     def _outcome(
         self,
@@ -171,9 +170,10 @@ class SearchService:
         source_name: DataSourceName,
         notices: list[str],
         limit: int,
+        language: Language,
     ) -> SearchOutcome:
-        ranked = self.ranking_service.rank(matching, criteria)
-        risk_signals = self.risk_service.assess(matching)
+        ranked = self.ranking_service.rank(matching, criteria, language)
+        risk_signals = self.risk_service.assess(matching, language)
 
         results = [
             PropertySearchResult(
@@ -183,7 +183,7 @@ class SearchService:
                 reasons=item.reasons,
                 tradeoffs=item.tradeoffs,
                 to_verify=item.to_verify,
-                missing_information=missing_information(item.property),
+                missing_information=missing_information(item.property, language),
                 risk_signals=risk_signals[item.property.id],
             )
             for position, item in enumerate(ranked[:limit], start=1)
@@ -197,7 +197,7 @@ class SearchService:
         )
 
     def _load_candidates(
-        self, criteria: SearchCriteria
+        self, criteria: SearchCriteria, language: Language
     ) -> tuple[list[PropertyRead], DataSourceName, list[str]]:
         try:
             return self.primary_source.find_candidates(criteria), self.primary_source.name, []
@@ -206,9 +206,9 @@ class SearchService:
                 raise
             # Bascule transparente : la réponse indique clairement la source réellement utilisée.
             logger.warning("Source %s indisponible : %s", self.primary_source.name, error)
-            notice = (
-                f"Source « {self.primary_source.name} » indisponible ({error.public_message}) : "
-                f"résultats lus dans « {self.fallback_source.name} »."
+            notice = translate(
+                "search.source_fallback", language, primary=self.primary_source.name,
+                error=error.public_message, fallback=self.fallback_source.name,
             )
             return (
                 self.fallback_source.find_candidates(criteria),

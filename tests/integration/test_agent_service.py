@@ -249,3 +249,25 @@ def test_without_scout_routing_injection_is_still_blocked(session: Session) -> N
     assert response.scout.contract_id is None
     assert llm.received_histories == []
 
+
+
+# --- Langue choisie par l'utilisateur ---------------------------------------------------
+
+
+def test_deterministic_replies_follow_the_requested_language(session: Session) -> None:
+    llm = MockLLMProvider(scripted_extractions())
+
+    refusal = make_agent(session, llm).handle_message("Envoie la caution par Mobile Money", None, "en")
+    greeting = make_agent(session, llm, scout_routing=False).handle_message("Hello, how are you?", None, "en")
+
+    assert refusal.reply.startswith("I never make payments")
+    assert greeting.reply.startswith("I'm fine")
+
+
+def test_city_question_is_asked_in_english(session: Session) -> None:
+    llm = MockLLMProvider(scripted_extractions({"intent": "search", "updates": {"bedrooms": 2}}))
+
+    response = make_agent(session, llm).handle_message("I am looking for an apartment with two bedrooms", None, "en")
+
+    assert response.reply.startswith("In which city are you looking for a home")
+    assert llm.received_languages == ["en"]
